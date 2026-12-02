@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CONTRIBUTING.md` explains when to bump a filter's or analysis module's version, including when a helper it calls
   changes, and shared helpers list the components that use them.
+- Renamed `playnano.utils.time_utils.noramlize_timestamp` to `normalise_timestamps`.
 
 ## [0.5.4] - 2026-11-27
 
