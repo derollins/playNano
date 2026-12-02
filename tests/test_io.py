@@ -2474,7 +2474,10 @@ def test_plain_tiff_can_be_processed_and_warns_about_pixel_size(tmp_path, caplog
     from playnano.processing.pipeline import ProcessingPipeline
 
     path = tmp_path / "plain.tif"
-    tifffile.imwrite(path, np.ones((3, 8, 8), dtype=np.float32))
+    # minisblack: 3 greyscale frames, not one RGB image.
+    tifffile.imwrite(
+        path, np.ones((3, 8, 8), dtype=np.float32), photometric="minisblack"
+    )
     with caplog.at_level("WARNING"):
         stack = load_afm_stack(path, channel="height")
     assert "pixel size assumed to be 1.0 nm" in caplog.text
