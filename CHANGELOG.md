@@ -8,6 +8,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-02
+
+This release fixes filters that turned NaN-padded frames (from `align_frames`) entirely into NaN, integer stacks
+being truncated, `mask_morphological` eroding frame edges, and folders of `.spm` and `.jpk` files loading out of
+order; these change results. It also fixes several export and reload failures, accepts NumPy numbers throughout
+`AFMImageStack`, and deprecates `AFMImageStack.apply` and `export_analysis_log`.
+
+### Fixed
+
+- **Filters after alignment no longer turn whole frames into NaN (changes results).** `align_frames` pads shifted
+  frames with NaN by default, and `zero_mean`, `zero_median` and `row_median_align` (and their masked versions) then
+  returned frames that were entirely NaN: on the bundled `.aris` file, aligning and then flattening left every frame
+  NaN. `mask_mean_offset` returned an empty mask, `mask_adaptive` left out every block containing a NaN pixel, and
+  `gaussian_filter` spread the NaN by about `4 * sigma` pixels. These now use only finite pixels and keep NaN where it
+  was, so a NaN-padded frame gives the same result as the frame cropped to its finite pixels; `mask_adaptive` now
+  starts its blocks at the first finite row and column, so padding does not move them. Frames without NaN give the
+  same results as before (#139).
+- **Per-frame filters on integer stacks are no longer truncated (changes results).** The output kept the input's
+  integer type, so `zero_mean` on an `int32` stack gave `-2` instead of `-2.5`. Integer stacks now give float64
+  results (#139).
+- **`mask_morphological` no longer erodes the frame edges (changes results).** Closing removed a border about
+  `structure_size` pixels wide, so features touching the edge were lost or shrunk; an all-foreground 8×8 frame kept
+  36 of 64 pixels. NaN pixels are no longer masked (#139).
+- `replace_nan` on a 2D frame with `mode="mean"` or `"median"` filled each NaN with the mean or median of its row; it
+  now uses the whole frame (#139).
+- Filter versions: `zero_mean` and `zero_mean_masked` 0.2.1; `zero_median`, `zero_median_masked`, `row_median_align`,
+  `row_median_align_masked`, `gaussian_filter`, `mask_mean_offset`, `mask_adaptive` and `replace_nan` 0.1.1;
+  `mask_morphological` 0.2.0.
+- **Folders of `.spm` or `.jpk` files load in acquisition order.** Files were sorted as text, so `frame_10` loaded
+  before `frame_2`, with no warning. Frames are now ordered by their recorded times (JPK `StartDate`; SPM
+  `Relative frame time`, or `Date` when all frames are in different seconds) when every file has a distinct time, and
+  otherwise by name with numbers compared as numbers. A warning is logged when the time and name orders differ, and
+  `stack.acquisition["frame_order"]` records which was used. Upper-case `.JPK` files are now found on Linux and
+  macOS (#142).
+- **`.spm` frame times use `Date` when `Relative frame time` is missing (changes results).** Times were evenly spaced
+  from the scan rate, hiding pauses between captures. When every file's `Date` is different, the times now come
+  from it, to the nearest second; otherwise the scan-rate spacing is kept (#142).
+- A raw NPZ export after frames were removed saved the wrong timestamps and frame metadata; it now matches HDF5 (#142).
+- OME-TIFF export no longer fails when frames have no timestamp, one-frame OME-TIFFs reload, and plain (non-OME)
+  TIFF stacks can be processed after loading, with a warning that the pixel size was assumed to be 1 nm (#142).
+- The bundled test file `jpk_sample _1.jpk` is renamed `jpk_sample_1.jpk`; the space made it load first (#142).
+- **`drop_frames` with a NumPy index array crashed**, also in `ProcessingPipeline`, with `The truth value of an
+  array ... is ambiguous`; indices from `np.where` now work (#144).
+- **NumPy numbers are accepted by `AFMImageStack`** and stored as Python numbers: `np.float32` pixel sizes were
+  rejected, `stack[np.int64(0)]` raised `TypeError`, and a `np.float32` timestamp was silently replaced by `None`.
+  Other NumPy values in `frame_metadata` are converted too, so the metadata can always be saved as JSON. Pixel sizes
+  that are `True`, NaN or infinite, previously accepted, are now rejected (#144).
+- `save_npz_bundle` accepts the output path as a string, like `save_h5_bundle`; it raised `AttributeError: 'str'
+  object has no attribute 'with_suffix'` (#144).
+
+### Deprecated
+
+- **`AFMImageStack.apply`** does not record provenance; it gives a `FutureWarning` and will be removed in 0.6.0. Use
+  `ProcessingPipeline`, for example `ProcessingPipeline(stack).add_filter("remove_plane").run()` (#144).
+- **`AFMImageStack.export_analysis_log`** has never worked; it gives a `FutureWarning` and will be removed in 0.6.0.
+  Use `AnalysisPipeline.run(stack, log_to=path)`, or `export_analysis_to_json(path, record)` (#144).
+
+### Changed
+
+- `CONTRIBUTING.md` explains when to bump a filter's or analysis module's version, including when a helper it calls
+  changes, and shared helpers list the components that use them.
+- Renamed `playnano.utils.time_utils.normalize_timestamps` to `normalise_timestamps`.
+- The GUI screenshot in the README and documentation is updated.
+
 ## [0.5.4] - 2026-11-27
 
 This release fixes `.aris` heights (loaded in metres instead of nm) and `.jpk` folder orientation (frames were upside
@@ -827,7 +891,7 @@ This release introduces video processing, stack editing, multi-version documenta
 
 - N/A (initial public release).
 
-[Unreleased]: https://github.com/derollins/playNano/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/derollins/playNano/compare/v0.5.5...HEAD
 [0.1.0]: https://github.com/derollins/playNano/releases/tag/v0.1.0
 [0.1.0.post1]: https://github.com/derollins/playNano/releases/tag/v0.1.0.post1
 [0.2.0]: https://github.com/derollins/playNano/releases/tag/v0.2.0
@@ -842,3 +906,4 @@ This release introduces video processing, stack editing, multi-version documenta
 [0.5.2]: https://github.com/derollins/playNano/releases/tag/v0.5.2
 [0.5.3]: https://github.com/derollins/playNano/releases/tag/v0.5.3
 [0.5.4]: https://github.com/derollins/playNano/releases/tag/v0.5.4
+[0.5.5]: https://github.com/derollins/playNano/releases/tag/v0.5.5

@@ -11,8 +11,14 @@ import numpy as np
 import pytest
 
 import playnano.afm_stack as afm_stack_module
-from playnano.afm_stack import AFMImageStack, normalize_timestamps
+from playnano.afm_stack import AFMImageStack, normalise_timestamps
 from playnano.utils.io_utils import build_frame_metadata
+
+# AFMImageStack.apply and export_analysis_log are deprecated; their old
+# tests still run until they are removed in 0.6.0.
+ignore_apply_deprecation = pytest.mark.filterwarnings(
+    "ignore:AFMImageStack.apply:FutureWarning"
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +55,7 @@ def dummy_filter(image, **kwargs):
 patched_filters = {"dummy_filter": dummy_filter}
 
 
-def test_normalize_timestamps_various_formats():
+def test_normalise_timestamps_various_formats():
     """Convert ISO strings, datetimes, and numeric timestamps into floats or None."""
     md_list = [
         {"timestamp": "2025-05-20T12:00:00Z"},
@@ -58,12 +64,12 @@ def test_normalize_timestamps_various_formats():
         {"timestamp": None},
         {"timestamp": "not-a-date"},
     ]
-    normalized = normalize_timestamps(md_list)
-    assert isinstance(normalized[0]["timestamp"], float)
-    assert isinstance(normalized[1]["timestamp"], float)
-    assert normalized[2]["timestamp"] == 2.5
-    assert normalized[3]["timestamp"] is None
-    assert normalized[4]["timestamp"] is None
+    normalised = normalise_timestamps(md_list)
+    assert isinstance(normalised[0]["timestamp"], float)
+    assert isinstance(normalised[1]["timestamp"], float)
+    assert normalised[2]["timestamp"] == 2.5
+    assert normalised[3]["timestamp"] is None
+    assert normalised[4]["timestamp"] is None
 
 
 def test_metadata_padding_when_shorter():
@@ -174,6 +180,7 @@ def test_get_frame_metadata_index_error():
         stack.get_frame_metadata(5)
 
 
+@ignore_apply_deprecation
 def test_snapshot_raw_and_apply(monkeypatch):
     """Test that the raw data is snapshotted and functions applied."""
     data = np.ones((2, 2, 2))
@@ -275,6 +282,7 @@ def test_acquisition_survives_repeated_reads(dummy_stack):
     assert dummy_stack.acquisition["marker"] == "sentinel"
 
 
+@ignore_apply_deprecation
 def test_flatten_images_uses_apply(monkeypatch):
     """Ensure applying 'topostats_flatten' updates data and stores result."""
     # 1) Create a tiny 2×2×2 “stack of ones”
@@ -309,6 +317,7 @@ def test_flatten_images_uses_apply(monkeypatch):
     np.testing.assert_array_equal(stack.processed["topostats_flatten"], fake_flat)
 
 
+@ignore_apply_deprecation
 def test_apply_video_filter(monkeypatch):
     """Test that apply() executes the VIDEO_FILTER / VIDEO_PLUGIN branch."""
     data = np.ones((2, 3, 3))
@@ -330,6 +339,7 @@ def test_apply_video_filter(monkeypatch):
     np.testing.assert_array_equal(stack.processed["my_video_filter"], data * 5)
 
 
+@ignore_apply_deprecation
 def test_apply_video_plugin(monkeypatch):
     """Test that apply() handles the video_plugin branch correctly."""
     data = np.ones((2, 3, 3))
@@ -346,6 +356,7 @@ def test_apply_video_plugin(monkeypatch):
     np.testing.assert_array_equal(result, data + 3)
 
 
+@ignore_apply_deprecation
 def test_apply_stack_edit(monkeypatch):
     """Test stack_edit branch drops frames and resets mask."""
     data = np.ones((4, 3, 3))
@@ -372,6 +383,7 @@ def test_apply_stack_edit(monkeypatch):
     )
 
 
+@ignore_apply_deprecation
 def test_apply_method_branch(monkeypatch):
     """Test that apply() correctly handles a method step."""
     data = np.ones((2, 2, 2))
@@ -399,6 +411,7 @@ def test_apply_method_branch(monkeypatch):
     np.testing.assert_array_equal(stack.processed["zoom"], data * 10)
 
 
+@ignore_apply_deprecation
 def test_apply_method_branch_inplace(monkeypatch):
     """Method returning None should use mutated stack.data."""
     data = np.ones((2, 2, 2))
@@ -422,6 +435,7 @@ def test_apply_method_branch_inplace(monkeypatch):
     np.testing.assert_array_equal(stack.processed["inplace"], data * 4)
 
 
+@ignore_apply_deprecation
 def test_apply_unrecognized_step_raises(monkeypatch):
     """Test that apply() raises ValueError for unsupported step types."""
     data = np.zeros((2, 2, 2))
@@ -449,7 +463,7 @@ def test_frames_with_metadata_iterator():
     ]
 
 
-def test_normalize_timestamps_mixed():
+def test_normalise_timestamps_mixed():
     """Convert various timestamp formats into floats or None."""
     md_list = [
         {"timestamp": "2025-05-20T12:00:00Z"},
@@ -458,7 +472,7 @@ def test_normalize_timestamps_mixed():
         {"timestamp": None},
         {"timestamp": "invalid"},
     ]
-    normalized = normalize_timestamps(md_list)
+    normalized = normalise_timestamps(md_list)
     assert isinstance(normalized[0]["timestamp"], float)
     assert isinstance(normalized[1]["timestamp"], float)
     assert normalized[2]["timestamp"] == 2.5
@@ -496,6 +510,7 @@ def test_getitem_invalid_index():
         _ = stack["not_an_int_or_slice"]
 
 
+@ignore_apply_deprecation
 def test_restore_raw(monkeypatch):
     """
     Test that restore_raw resets self.data to "raw".
@@ -889,6 +904,7 @@ def test_execute_mask_step_direct_exception(caplog):
 @patch(
     "playnano.afm_stack.FILTER_MAP", {"filter_dummy": lambda frame, **kwargs: frame + 2}
 )
+@ignore_apply_deprecation
 def test_apply_clear_mask_filter_sequence(monkeypatch):
     """Test 'clear' step resets mask, 'mask' sets new mask, 'filter' applies it."""
     arr = np.ones((2, 3, 3))
@@ -913,6 +929,7 @@ def test_apply_clear_mask_filter_sequence(monkeypatch):
         assert "filter_dummy" in stack.processed
 
 
+@ignore_apply_deprecation
 def test_apply_clear_does_not_crash_and_skips_processing(monkeypatch):
     """Test that 'clear' step does not crash and mask is reset."""
     arr = np.ones((2, 2, 2))
@@ -1058,6 +1075,7 @@ def test_get_frame_times(stack_with_times):
 # --- Export logs ---
 
 
+@pytest.mark.filterwarnings("ignore:AFMImageStack.export_analysis_log:FutureWarning")
 def test_export_analysis_log(tmp_path, monkeypatch):
     """Test export_analysis_log raises errors or writes log with analysis results."""
     # Create minimal AFMImageStack instance with required data shape
@@ -1364,3 +1382,120 @@ def test_unrecognized_step_error_lists_public_step_names():
     assert "remove_plane" in message and "mask_threshold" in message
     assert "drop_frames" in message and "clear" in message
     assert "__init__" not in message and "_execute" not in message
+
+
+# --- Deprecations and NumPy numbers (#144) ---
+
+
+def _plain_stack(n: int = 6) -> AFMImageStack:
+    """Return an n-frame stack with timestamps 0, 1, 2, ... s."""
+    return AFMImageStack(
+        np.random.default_rng(0).normal(size=(n, 8, 8)),
+        1.0,
+        "height",
+        "x.h5",
+        frame_metadata=[{"timestamp": float(i)} for i in range(n)],
+    )
+
+
+def test_apply_is_deprecated():
+    """Calling apply warns that it will be removed and names ProcessingPipeline."""
+    with pytest.warns(FutureWarning, match="ProcessingPipeline"):
+        _plain_stack().apply(["zero_mean"])
+
+
+def test_export_analysis_log_is_deprecated(tmp_path):
+    """Calling export_analysis_log warns and names its replacements, then fails."""
+    with pytest.warns(FutureWarning, match="export_analysis_to_json"):
+        with pytest.raises(ValueError):
+            _plain_stack().export_analysis_log(str(tmp_path / "log.json"))
+
+
+@pytest.mark.parametrize(
+    "value", [np.float32(2.0), np.float64(2.0), np.int64(2), np.uint8(2), 2, 2.0]
+)
+def test_pixel_size_accepts_numpy_numbers(value):
+    """Any positive real number is accepted and stored as a Python float."""
+    stack = AFMImageStack(np.zeros((1, 4, 4)), value, "h", "x")
+    assert stack.pixel_size_nm == 2.0
+    assert isinstance(stack.pixel_size_nm, float)
+    assert not isinstance(stack.pixel_size_nm, np.generic)
+
+
+@pytest.mark.parametrize(
+    "value", [0, -1.0, np.float32(0.0), float("nan"), np.inf, True, np.bool_(True), "2"]
+)
+def test_pixel_size_rejects_non_positive_and_non_numbers(value):
+    """Zero, negative, NaN, infinite, bool and non-numbers are rejected."""
+    with pytest.raises(ValueError, match="positive number"):
+        AFMImageStack(np.zeros((1, 4, 4)), value, "h", "x")
+
+
+@pytest.mark.parametrize("idx", [np.int64(1), np.int32(1), np.uint16(1), 1])
+def test_getitem_accepts_numpy_integers(idx):
+    """stack[i] works for NumPy integers, as from np.arange or np.where."""
+    stack = _plain_stack(3)
+    np.testing.assert_array_equal(stack[idx], stack.data[1])
+
+
+def test_numpy_numbers_in_frame_metadata_are_stored_as_python_numbers():
+    """Timestamps in NumPy types are kept, and all metadata can be saved as JSON."""
+    metadata = [
+        {"timestamp": np.float32(0.5), "frame_pixel_size_nm": np.float32(2.0)},
+        {"timestamp": np.int64(1), "start_epoch_ms": np.int64(1234)},
+    ]
+    stack = AFMImageStack(np.zeros((2, 4, 4)), 2.0, "h", "x", metadata)
+    assert stack.get_frame_times() == [0.5, 1.0]
+    for md in stack.frame_metadata:
+        assert not any(isinstance(v, np.generic) for v in md.values())
+    json.dumps(stack.frame_metadata)  # would fail on np.float32 or np.int64
+
+
+@pytest.mark.parametrize(
+    "indices", [np.array([0, 1]), np.array([4]), [np.int64(0), np.int64(1)]]
+)
+def test_pipeline_drop_frames_accepts_numpy_indices(indices):
+    """A NumPy index array in drop_frames drops the frames and their metadata."""
+    from playnano.processing.pipeline import ProcessingPipeline
+
+    stack = _plain_stack(6)
+    expected = [t for i, t in enumerate(range(6)) if i not in set(map(int, indices))]
+    ProcessingPipeline(stack).add_filter("drop_frames", indices_to_drop=indices).run()
+    assert stack.data.shape[0] == len(expected)
+    assert stack.get_frame_times() == [float(t) for t in expected]
+
+
+def test_numpy_drop_indices_can_be_saved_in_bundles(tmp_path):
+    """Provenance holding a NumPy index array still saves to every bundle format."""
+    from playnano.io.data_loaders import load_h5_bundle, load_npz_bundle
+    from playnano.io.export_data import (
+        save_h5_bundle,
+        save_npz_bundle,
+        save_ome_tiff_stack,
+    )
+    from playnano.processing.pipeline import ProcessingPipeline
+
+    stack = _plain_stack(6)
+    drop = np.where(np.arange(6) % 2 == 0)[0]  # frames 0, 2, 4
+    ProcessingPipeline(stack).add_filter("drop_frames", indices_to_drop=drop).run()
+
+    save_h5_bundle(tmp_path / "s", stack)
+    save_npz_bundle(tmp_path / "s", stack)
+    save_ome_tiff_stack(tmp_path / "s.ome.tif", stack)
+    assert load_h5_bundle(tmp_path / "s.h5").get_frame_times() == [1.0, 3.0, 5.0]
+    assert load_npz_bundle(tmp_path / "s.npz").get_frame_times() == [1.0, 3.0, 5.0]
+
+
+def test_pipeline_finds_custom_step_attached_to_stack():
+    """A function attached to the stack with setattr is found by the pipeline."""
+    from playnano.processing.pipeline import ProcessingPipeline
+
+    stack = _plain_stack(2)
+
+    def add_ten(frame):
+        return frame + 10.0
+
+    stack.add_ten = add_ten  # as the MLKL notebooks attach custom steps
+    before = stack.data.copy()
+    ProcessingPipeline(stack).add_filter("add_ten").run()
+    np.testing.assert_allclose(stack.data, before + 10.0)

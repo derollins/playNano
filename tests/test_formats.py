@@ -1618,3 +1618,131 @@ def test_process_load_error_keeps_the_reason(resource_path):
 
     with pytest.raises(LoadError, match="Available channels: .*height_trace"):
         process_stack(resource_path / "sample_0.h5-jpk", "not_a_channel", [])
+
+
+# --- Frame order in folder formats ---
+
+
+def _copy_frames(src_folder, dest, names):
+    """Copy the first len(names) frame files of src_folder to dest under new names."""
+    import shutil
+
+    dest.mkdir()
+    sources = sorted(p for p in src_folder.iterdir() if p.is_file())
+    for src, name in zip(sources, names, strict=False):
+        shutil.copy(src, dest / name)
+    return dest
+
+
+def _frame_numbers(stack, reference):
+    """Return, for each frame of stack, its 1-based position in reference."""
+    return [
+        next(k for k in range(len(reference)) if np.array_equal(f, reference[k])) + 1
+        for f in stack.data
+    ]
+
+
+def test_natural_sort_key_orders_numbers_as_numbers():
+    """frame_2 sorts before frame_10, and the extension's case is ignored."""
+    from playnano.io.formats._frame_order import natural_sort_key
+
+    names = ["frame_10.spm", "frame_2.SPM", "frame_1.spm"]
+    ordered = sorted((Path(n) for n in names), key=natural_sort_key)
+    assert [p.name for p in ordered] == ["frame_1.spm", "frame_2.SPM", "frame_10.spm"]
+
+
+@pytest.mark.parametrize(
+    ("times", "expected_order", "expected_rule"),
+    [
+        ([3.0, 1.0, 2.0], [1, 2, 0], "acquisition_time"),
+        ([1.0, None, 2.0], [0, 1, 2], "file_name"),  # one file has no time
+        ([1.0, 1.0, 2.0], [0, 1, 2], "file_name"),  # two times are equal
+    ],
+)
+def test_order_frame_files_uses_time_only_when_complete_and_distinct(
+    times, expected_order, expected_rule
+):
+    """Times are used only if every file has one and no two are equal."""
+    from playnano.io.formats._frame_order import order_frame_files
+
+    files = [Path(f"f{i}.spm") for i in range(3)]
+    order, rule = order_frame_files(files, times, "test")
+    assert order == expected_order
+    assert rule == expected_rule
+
+
+def test_spm_folder_unpadded_names_load_in_order(resource_path, tmp_path):
+    """frame_1, frame_2, frame_10 load in that order, not 1, 10, 2."""
+    reference = load_spm_folder(resource_path / "spm_folder_0", "Height").data
+    folder = _copy_frames(
+        resource_path / "spm_folder_0",
+        tmp_path / "unpadded",
+        ["frame_1.spm", "frame_2.spm", "frame_10.spm"],
+    )
+    stack = load_spm_folder(folder, "Height")
+    assert _frame_numbers(stack, reference) == [1, 2, 3]
+
+
+def test_spm_folder_ordered_by_time_when_names_disagree(
+    resource_path, tmp_path, caplog
+):
+    """Recorded times win over names, with a warning naming the files."""
+    reference = load_spm_folder(resource_path / "spm_folder_0", "Height").data
+    folder = _copy_frames(
+        resource_path / "spm_folder_0",
+        tmp_path / "reversed",
+        ["c.spm", "b.spm", "a.spm"],
+    )
+    with caplog.at_level("WARNING", logger="playnano.io.formats._frame_order"):
+        stack = load_spm_folder(folder, "Height")
+    assert _frame_numbers(stack, reference) == [1, 2, 3]
+    assert "not in acquisition order (Date)" in caplog.text
+    assert "'c.spm' by time but 'a.spm' by name" in caplog.text
+    assert stack.acquisition["frame_order"] == "acquisition_time"
+    assert stack.acquisition["frame_order_source"] == "Date"
+
+
+def test_jpk_folder_ordered_by_start_date(resource_path, tmp_path, caplog):
+    """JPK frames follow StartDate: times increase, and a misnamed file is found."""
+    stack = load_jpk_folder(resource_path / "jpk_folder_0", "height_trace")
+    times = stack.get_frame_times()
+    assert times == sorted(times) and times[0] == 0.0
+    assert stack.acquisition["frame_order"] == "acquisition_time"
+    assert stack.acquisition["frame_order_source"] == "StartDate"
+
+    # A name that sorts first although the frame was recorded second.
+    folder = _copy_frames(
+        resource_path / "jpk_folder_0",
+        tmp_path / "misnamed",
+        ["a_first_0.jpk", "a_first 1.jpk", "a_first_2.jpk"],
+    )
+    with caplog.at_level("WARNING", logger="playnano.io.formats._frame_order"):
+        renamed = load_jpk_folder(folder, "height_trace")
+    np.testing.assert_array_equal(renamed.data, stack.data)
+    assert "not in acquisition order (StartDate)" in caplog.text
+
+
+def test_jpk_folder_finds_upper_case_extension(resource_path, tmp_path):
+    """Files ending in .JPK are found on case-sensitive file systems."""
+    folder = _copy_frames(
+        resource_path / "jpk_folder_0",
+        tmp_path / "upper",
+        ["f_0.JPK", "f_1.JPK", "f_2.JPK"],
+    )
+    stack = load_jpk_folder(folder, "height_trace")
+    assert stack.data.shape[0] == 3
+
+
+def test_spm_folder_times_from_date_without_relative_frame_time(resource_path):
+    """Without Relative frame time, distinct Dates give the frame times (#142)."""
+    from playnano.io.formats.read_spm_folder import _read_spm_header_fields
+
+    folder = resource_path / "spm_folder_0"
+    stack = load_spm_folder(folder, "Height")
+    starts = sorted(_read_spm_header_fields(f)[1] for f in folder.iterdir())
+    expected = [(s - starts[0]).total_seconds() for s in starts]
+    assert stack.get_frame_times() == expected
+    assert stack.acquisition["frame_order_source"] == "Date"
+    # frame_duration_s is still the scan time, lines / Scan Rate.
+    durations = {md["frame_duration_s"] for md in stack.frame_metadata}
+    assert len(durations) == 1

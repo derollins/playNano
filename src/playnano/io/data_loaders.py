@@ -26,6 +26,41 @@ from playnano.afm_stack import AFMImageStack
 
 logger = logging.getLogger(__name__)
 
+
+def _attach_saved_provenance(
+    stack: AFMImageStack, saved: dict, path, bundle_type: str
+) -> None:
+    """
+    Merge provenance read from a file over the stack's default structure.
+
+    Top-level sections the file does not have keep their defaults (for
+    example ``processing`` with an empty ``steps`` list), so a file with
+    partial or no provenance, such as a plain TIFF, can still be processed.
+    Sections that are dicts in both are merged, the file's keys winning.
+    ``provenance["bundle"]`` records the file and its type.
+
+    Parameters
+    ----------
+    stack : AFMImageStack
+        The newly built stack; its ``provenance`` is updated in place.
+    saved : dict
+        Provenance read from the file (may be empty).
+    path : str or pathlib.Path
+        The file, recorded as ``bundle_file``.
+    bundle_type : str
+        ``"npz"``, ``"h5"`` or ``"ome-tiff"``.
+    """
+    merged = stack.provenance
+    for key, value in saved.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = {**merged[key], **value}
+        else:
+            merged[key] = value
+    merged.setdefault("bundle", {}).update(
+        bundle_file=str(path), bundle_type=bundle_type
+    )
+
+
 #: The only pickle globals an object array of text needs: NumPy's array
 #: constructor (``numpy.core`` in NumPy 1, ``numpy._core`` in NumPy 2), the
 #: array class and the dtype class.
@@ -191,12 +226,7 @@ def load_npz_bundle(path: Path, channel: str = "height_trace") -> AFMImageStack:
     if state_backups is not None:
         stack.state_backups = state_backups
 
-    # Provenance
-    saved_prov = provenance.copy()
-    # annotate bundle info
-    saved_prov.setdefault("bundle", {}).update(bundle_file=str(path), bundle_type="npz")
-    # then replace stack.provenance wholesale
-    stack.provenance = saved_prov
+    _attach_saved_provenance(stack, provenance, path, "npz")
 
     # Processed and mask layers
     for key in arrs:
@@ -283,15 +313,68 @@ def load_h5_bundle(path: Path, channel: str = "height_trace") -> AFMImageStack:
         if state_backups is not None:
             stack.state_backups = state_backups
 
-        # Attach provenance and mark as bundle
-        saved_prov = provenance.copy()
-        saved_prov.setdefault("bundle", {}).update(
-            bundle_file=str(path), bundle_type="h5"
-        )
-        # then replace stack.provenance wholesale
-        stack.provenance = saved_prov
+        _attach_saved_provenance(stack, provenance, path, "h5")
 
     return stack
+
+
+def _read_ome_xml(
+    ome_xml: str | None, path, n_frames: int, channel: str
+) -> tuple[float, list[float], str]:
+    """
+    Read the pixel size, frame times and channel name from OME-XML.
+
+    Parameters
+    ----------
+    ome_xml : str or None
+        The file's OME-XML, or None for a plain TIFF.
+    path : str or pathlib.Path
+        The file, for warnings.
+    n_frames : int
+        Number of frames, for the default times.
+    channel : str
+        Channel name to use if the XML does not give one.
+
+    Returns
+    -------
+    tuple of (float, list of float, str)
+        Pixel size in nm (1.0 if missing, with a warning), frame times in s
+        (the frame index if missing) and the channel name.
+    """
+    import xml.etree.ElementTree as ET
+
+    ps_nm = 1.0
+    timestamps = [float(i) for i in range(n_frames)]
+    if ome_xml is None:
+        logger.warning(
+            "%s is not an OME-TIFF: pixel size assumed to be 1.0 nm and frame "
+            "times set to the frame index.",
+            path,
+        )
+        return ps_nm, timestamps, channel
+    try:
+        root = ET.fromstring(ome_xml)
+        ns = {"ome": "http://www.openmicroscopy.org/Schemas/OME/2016-06"}
+
+        pixels = root.find(".//ome:Pixels", namespaces=ns)
+        if pixels is not None and pixels.attrib.get("PhysicalSizeX"):
+            ps_nm = float(pixels.attrib["PhysicalSizeX"]) * 1e3  # µm → nm
+        else:
+            logger.warning(
+                "%s has no PhysicalSizeX: pixel size assumed to be 1.0 nm.", path
+            )
+
+        planes = root.findall(".//ome:Plane", namespaces=ns)
+        time_points = [float(p.attrib.get("DeltaT", i)) for i, p in enumerate(planes)]
+        if time_points:
+            timestamps = time_points
+
+        channel_elem = root.find(".//ome:Channel", namespaces=ns)
+        if channel_elem is not None and "Name" in channel_elem.attrib:
+            channel = channel_elem.attrib["Name"]
+    except Exception as e:
+        logger.warning(f"Failed to parse OME-XML metadata for {path}: {e}")
+    return ps_nm, timestamps, channel
 
 
 def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageStack:
@@ -330,8 +413,6 @@ def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageSt
     ValueError
         If the image does not have 3 or 5 dimensions.
     """
-    import xml.etree.ElementTree as ET
-
     # read image + ome metadata
     with tifffile.TiffFile(path) as tif:
         img = tif.asarray()
@@ -355,40 +436,20 @@ def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageSt
             except Exception as e:
                 logger.warning(f"Could not decode custom tag {custom_tag_id}: {e}")
 
-        # Normalize dimensions
+        # Normalize dimensions. tifffile drops length-1 axes, so a one-frame
+        # file reads as 2D (Y, X).
         if img.ndim == 5:
             data = img[:, 0, 0, :, :].astype(np.float32)
         elif img.ndim == 3:
             data = img.astype(np.float32)
+        elif img.ndim == 2:
+            data = img[np.newaxis].astype(np.float32)
         else:
             raise ValueError(f"Unexpected OME-TIFF shape: {img.shape}")
 
-        # Defaults
-        ps_nm = 1.0
-        timestamps = list(range(data.shape[0]))
-        channel_name = channel
-
-        # Parse OME-XML for physical sizes, timestamps, and channel name
-        try:
-            root = ET.fromstring(ome_xml)
-            ns = {"ome": "http://www.openmicroscopy.org/Schemas/OME/2016-06"}
-
-            pixels = root.find(".//ome:Pixels", namespaces=ns)
-            if pixels is not None and pixels.attrib.get("PhysicalSizeX"):
-                ps_nm = float(pixels.attrib["PhysicalSizeX"]) * 1e3  # µm → nm
-
-            planes = root.findall(".//ome:Plane", namespaces=ns)
-            time_points = [
-                float(p.attrib.get("DeltaT", i)) for i, p in enumerate(planes)
-            ]
-            if time_points:
-                timestamps = time_points
-
-            channel_elem = root.find(".//ome:Channel", namespaces=ns)
-            if channel_elem is not None and "Name" in channel_elem.attrib:
-                channel_name = channel_elem.attrib["Name"]
-        except Exception as e:
-            logger.warning(f"Failed to parse OME-XML metadata for {path}: {e}")
+        ps_nm, timestamps, channel_name = _read_ome_xml(
+            ome_xml, path, data.shape[0], channel
+        )
 
         frame_metadata = [{"timestamp": t} for t in timestamps]
         for frame in frame_metadata:
@@ -411,10 +472,6 @@ def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageSt
             except Exception as e:
                 logger.warning(f"Could not decode provenance from {path}: {e}")
 
-        # Always add bundle info
-        provenance_clean.setdefault("bundle", {}).update(
-            bundle_file=str(path), bundle_type="ome-tiff"
-        )
-        stack.provenance = provenance_clean
+        _attach_saved_provenance(stack, provenance_clean, path, "ome-tiff")
 
         return stack

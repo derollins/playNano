@@ -38,16 +38,16 @@ module :mod:`playnano.processing.masked_filters` that contains masked variants o
      - Fit and subtract a 2D polynomial surface of the given order (removes tilt and curvature). NaN pixels are ignored in the fit and stay NaN. Can be masked (:func:`~playnano.processing.masked_filters.polynomial_flatten_masked`).
      - order (int), default: 2
    * - :func:`~playnano.processing.filters.row_median_align`
-     - Subtract row-wise median to remove horizontal banding. Can be masked (:func:`~playnano.processing.masked_filters.row_median_align_masked`).
+     - Subtract row-wise median to remove horizontal banding. NaN pixels are ignored and stay NaN. Can be masked (:func:`~playnano.processing.masked_filters.row_median_align_masked`).
      - None
    * - :func:`~playnano.processing.filters.zero_mean`
-     - Subtract global mean (optionally masked). Can be masked (:func:`~playnano.processing.masked_filters.zero_mean_masked`).
+     - Subtract global mean. NaN pixels are ignored and stay NaN. Can be masked (:func:`~playnano.processing.masked_filters.zero_mean_masked`).
      - None
    * - :func:`~playnano.processing.filters.zero_median`
-     - Subtract global median (optionally masked). Can be masked (:func:`~playnano.processing.masked_filters.zero_median_masked`).
+     - Subtract global median. NaN pixels are ignored and stay NaN. Can be masked (:func:`~playnano.processing.masked_filters.zero_median_masked`).
      - None
    * - :func:`~playnano.processing.filters.gaussian_filter`
-     - Apply Gaussian smoothing.
+     - Apply Gaussian smoothing. NaN pixels stay NaN and do not spread; their neighbours are smoothed using finite pixels only.
      - sigma (float), default: 1.0
    * - :func:`~playnano.processing.filters.vertical_flip`
      - Vertically flip an image.
@@ -60,7 +60,8 @@ Masks (2D Binary Operations)
 
 These functions generate boolean masks to exclude regions from filters (if a
 :mod:`~playnano.processing.masked_filters` function is available) or be used in
-analysis.
+analysis. NaN pixels, such as the padding left by alignment, are never masked,
+and statistics such as means are taken over finite pixels only.
 
 .. list-table::
    :header-rows: 1

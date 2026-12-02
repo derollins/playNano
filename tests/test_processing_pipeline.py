@@ -338,6 +338,7 @@ def make_toy_stack():
         return AFMImageStack(data.copy(), 1.0, "h", temp_path, [{}] * data.shape[0])
 
 
+@pytest.mark.filterwarnings("ignore:AFMImageStack.apply:FutureWarning")
 def test_pipeline_eq_apply_simple_filter():
     """Test that a simple filter applied directly matches the pipeline output."""
     stack1 = make_toy_stack()

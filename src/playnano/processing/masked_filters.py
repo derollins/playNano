@@ -9,6 +9,7 @@ the filters in :mod:`playnano.processing.filters` when a mask is active.
 """
 
 import logging
+import warnings
 
 import numpy as np
 
@@ -102,7 +103,7 @@ def polynomial_flatten_masked(
     return z - _fit_polynomial_surface(z, order, fit_mask=~mask)
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def row_median_align_masked(data: np.ndarray, mask: np.ndarray) -> np.ndarray:
     """
     Subtract from each row the median of its background pixels.
@@ -118,31 +119,33 @@ def row_median_align_masked(data: np.ndarray, mask: np.ndarray) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        Row-aligned image, as float64. Rows with no background pixels are left
-        unchanged.
+        Row-aligned image, as float64. Rows with no finite background pixels
+        are left unchanged.
 
     Raises
     ------
     ValueError
         If ``mask`` and ``data`` have different shapes.
+
+    Notes
+    -----
+    NaN and infinite pixels are left out of the medians and stay NaN or
+    infinite. Version 0.1.1 adds this; before, one NaN background pixel made
+    its whole row NaN.
     """
     if mask.shape != data.shape:
         raise ValueError("Mask must have same shape as data.")
-    aligned = data.astype(np.float64).copy()
-    h, w = data.shape
-
-    for i in range(h):
-        row = data[i, :]
-        mask_row = mask[i, :]
-        if np.all(mask_row):
-            med = 0.0
-        else:
-            med = np.median(row[~mask_row])
-        aligned[i, :] -= med
-    return aligned
+    img = data.astype(np.float64)
+    use = ~mask & np.isfinite(img)
+    with warnings.catch_warnings():
+        # A row with no finite background pixels gives NaN and an "All-NaN
+        # slice" warning; such rows are left unchanged (median 0).
+        warnings.simplefilter("ignore", RuntimeWarning)
+        medians = np.nanmedian(np.where(use, img, np.nan), axis=1)
+    return img - np.nan_to_num(medians, nan=0.0)[:, np.newaxis]
 
 
-@versioned_filter("0.2.0")
+@versioned_filter("0.2.1")
 def zero_mean_masked(data: np.ndarray, mask: np.ndarray = None) -> np.ndarray:
     """
     Subtract the mean height of the background so it is centred on zero.
@@ -164,32 +167,36 @@ def zero_mean_masked(data: np.ndarray, mask: np.ndarray = None) -> np.ndarray:
     Raises
     ------
     ValueError
-        If ``mask`` and ``data`` have different shapes, or every pixel is
-        masked.
+        If ``mask`` and ``data`` have different shapes, or the mask covers
+        every finite pixel.
+
+    Notes
+    -----
+    NaN and infinite pixels are left out of the mean and stay NaN or infinite;
+    an image with no finite pixels is returned unchanged. Version 0.2.1 adds
+    this; before, one NaN background pixel made the whole frame NaN.
     """
-    img = data.astype(np.float64).copy()
+    img = data.astype(np.float64)
+    finite = np.isfinite(img)
     if mask is None:
         logger.warning(
             "Masked zero_mean filter selected but no mask found. Applying unmasked."
         )
-        mean_val = np.mean(img)
+        use = finite
     else:
         if mask.shape != img.shape:
             raise ValueError("Mask must have same shape as data.")
-        # Compute mean over background (where mask is False)
-        unmasked = img[~mask]
-        if unmasked.size == 0:
-            mean_val = np.mean(img)
-            raise ValueError(
-                "Mask excludes all pixels — cannot compute mean. "
-                "zero_mean applied without mask."
-            )
-        mean_val = np.mean(unmasked)
+        use = ~mask & finite
+    if not finite.any():
+        return img
+    if not use.any():
+        raise ValueError("Mask excludes all finite pixels, cannot compute mean.")
+    mean_val = img[use].mean()
     logger.debug(f"Mean value calculated: {mean_val}. Subtracting.")
     return img - mean_val
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def zero_median_masked(data: np.ndarray, mask: np.ndarray = None) -> np.ndarray:
     """
     Subtract the median height of the background so it is centred on zero.
@@ -211,24 +218,31 @@ def zero_median_masked(data: np.ndarray, mask: np.ndarray = None) -> np.ndarray:
     Raises
     ------
     ValueError
-        If ``mask`` and ``data`` have different shapes, or every pixel is
-        masked.
+        If ``mask`` and ``data`` have different shapes, or the mask covers
+        every finite pixel.
+
+    Notes
+    -----
+    NaN and infinite pixels are left out of the median and stay NaN or
+    infinite; an image with no finite pixels is returned unchanged. Version
+    0.1.1 adds this; before, one NaN background pixel made the whole frame NaN.
     """
-    img = data.astype(np.float64).copy()
+    img = data.astype(np.float64)
+    finite = np.isfinite(img)
     if mask is None:
         logger.warning(
             "Masked zero_median filter selected but no mask found. Applying unmasked."
         )
-        median_val = np.median(img)
+        use = finite
     else:
         if mask.shape != img.shape:
             raise ValueError("Mask must have same shape as data.")
-        # Compute median over background (where mask is False)
-        unmasked = img[~mask]
-        if unmasked.size == 0:
-            raise ValueError("Mask excludes all pixels, cannot compute median.")
-        median_val = np.median(unmasked)
-    return img - median_val
+        use = ~mask & finite
+    if not finite.any():
+        return img
+    if not use.any():
+        raise ValueError("Mask excludes all finite pixels, cannot compute median.")
+    return img - np.median(img[use])
 
 
 def register_mask_filters():

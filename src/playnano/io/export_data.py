@@ -121,7 +121,12 @@ def save_ome_tiff_stack(
         data = afm_stack.data
         meta_src = afm_stack.frame_metadata
 
-    timestamps = [md["timestamp"] for md in meta_src]
+    # A frame without a time gets its index, and one without a pixel size the
+    # stack's, as in AFMImageStack.time_for_frame and scaling_for_frame.
+    timestamps = [
+        float(i) if md.get("timestamp") is None else float(md["timestamp"])
+        for i, md in enumerate(meta_src)
+    ]
 
     # --- Reshape to 5D (T,C,Z,Y,X) ---
     data_5d = data.astype(np.float32)[..., None, None]
@@ -135,7 +140,9 @@ def save_ome_tiff_stack(
     channel = afm_stack.channel
     planes = [{"DeltaT": float(t)} for t in timestamps]
 
-    pixel_sizes = [md["frame_pixel_size_nm"] for md in meta_src]
+    pixel_sizes = [
+        md.get("frame_pixel_size_nm") or afm_stack.pixel_size_nm for md in meta_src
+    ]
     if not np.allclose(afm_stack.pixel_size_nm, pixel_sizes):
         raise ValueError(
             f"pixel_size_nm is not consistent across frames "
@@ -182,7 +189,7 @@ def save_ome_tiff_stack(
 # -------------------------------------------------------------------------
 
 
-def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None:
+def save_npz_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) -> None:
     """
     Save a stack, with its layers, masks and metadata, as a NumPy ``.npz`` bundle.
 
@@ -204,7 +211,7 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
 
     Parameters
     ----------
-    path : pathlib.Path
+    path : str or pathlib.Path
         Output file. Its extension is replaced by ``.npz`` (``out/stack``
         becomes ``out/stack.npz``), and missing folders are created.
     stack : AFMImageStack
@@ -225,7 +232,7 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
     >>> from playnano.io.export_data import save_npz_bundle
     >>> save_npz_bundle(Path("output/stack"), stack)  # doctest: +SKIP
     """
-    path = path.with_suffix(".npz")
+    path = check_path_is_path(path).with_suffix(".npz")
     path.parent.mkdir(parents=True, exist_ok=True)
 
     # --- Core metadata ---
@@ -236,7 +243,6 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
     arrays = {
         "pixel_size_nm": np.array(stack.pixel_size_nm, dtype=np.float32),
         "channel": np.array(str(stack.channel)),
-        "frame_metadata_json": np.array(json.dumps(stack.frame_metadata)),
         "provenance_json": np.array(provenance_json),
     }
 
@@ -247,13 +253,20 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
     # --- Data and optional layers ---
     if raw and "raw" in stack.processed:
         data = stack.processed["raw"]
+        # The raw frames need the metadata from before any frames were removed,
+        # as in save_h5_bundle; the current frame_metadata describes stack.data.
         meta_src = getattr(stack, "state_backups", {}).get(
             "frame_metadata_before_edit", stack.frame_metadata
         )
-        timestamps = [m["timestamp"] for m in meta_src]
+        timestamps = [
+            float(i) if m.get("timestamp") is None else float(m["timestamp"])
+            for i, m in enumerate(meta_src)
+        ]
         arrays["data"] = data.astype(np.float32)
         arrays["timestamps"] = np.array(timestamps, dtype=np.float64)
+        arrays["frame_metadata_json"] = np.array(json.dumps(meta_src))
     else:
+        arrays["frame_metadata_json"] = np.array(json.dumps(stack.frame_metadata))
         arrays["data"] = stack.data.astype(np.float32)
         arrays["timestamps"] = np.array(stack.get_frame_times(), dtype=np.float64)
         for name, arr in stack.processed.items():
@@ -268,7 +281,7 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
 # -------------------------------------------------------------------------
 # HDF5 Export
 # -------------------------------------------------------------------------
-def save_h5_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None:
+def save_h5_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) -> None:
     """
     Save a stack, with its layers, masks and metadata, as an HDF5 bundle.
 

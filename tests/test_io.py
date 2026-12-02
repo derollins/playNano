@@ -1917,7 +1917,7 @@ def test_ome_tiff_invalid_shape(tmp_path):
     """Test ValueError for unsupported OME-TIFF shape."""
 
     path = tmp_path / "test_invalid.ome.tif"
-    data = np.zeros((10, 10), dtype=np.uint16)  # 2D image
+    data = np.zeros((2, 3, 10, 10), dtype=np.uint16)  # 4D: not (T,Y,X) or 5D
     tifffile.imwrite(path, data)
     with pytest.raises(ValueError, match="Unexpected OME-TIFF shape"):
         load_ome_tiff_stack(path)
@@ -2355,7 +2355,8 @@ def test_load_npz_bundle_reads_pre_054_bundles(tmp_path):
     assert stack.channel == "height_trace"
     assert stack.pixel_size_nm == 1.5
     assert [m["timestamp"] for m in stack.frame_metadata] == [0.0, 1.0]
-    assert stack.provenance["processing"] == {}
+    # Missing parts of the saved provenance get the defaults (#142).
+    assert stack.provenance["processing"] == {"steps": [], "keys_by_name": {}}
     assert np.array_equal(stack.processed["raw"], np.ones((2, 4, 4)))
     assert stack.masks["m"].all()
 
@@ -2407,3 +2408,97 @@ def test_load_npz_bundle_reads_numpy1_text_arrays(tmp_path):
             dst.writestr(item.filename, data)
 
     assert load_npz_bundle(rewritten).channel == "height_trace"
+
+
+# --- Export and reload of timestamps, OME-TIFF edge cases and provenance (#142) ---
+
+
+def _stack_with_times(n=6):
+    """Return an n-frame stack with timestamps 0, 1, 2, ... s."""
+    metadata = [{"timestamp": float(i), "frame_pixel_size_nm": 1.0} for i in range(n)]
+    data = np.random.default_rng(0).normal(size=(n, 8, 8))
+    return AFMImageStack(
+        data=data,
+        pixel_size_nm=1.0,
+        channel="height",
+        file_path="times.npz",
+        frame_metadata=metadata,
+    )
+
+
+@pytest.mark.parametrize(
+    ("save", "load", "suffix"),
+    [
+        (save_npz_bundle, load_npz_bundle, ".npz"),
+        (save_h5_bundle, load_h5_bundle, ".h5"),
+    ],
+)
+def test_raw_export_keeps_times_from_before_frame_drops(tmp_path, save, load, suffix):
+    """A raw export after drop_frames reloads with the original frames' times."""
+    from playnano.processing.pipeline import ProcessingPipeline
+
+    stack = _stack_with_times(6)
+    pipeline = ProcessingPipeline(stack)
+    pipeline.add_filter("drop_frames", indices_to_drop=[0, 1])
+    pipeline.run()
+
+    save(tmp_path / "raw", stack, raw=True)
+    back = load((tmp_path / "raw").with_suffix(suffix))
+
+    assert back.data.shape[0] == 6
+    assert back.get_frame_times() == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    assert len(back.frame_metadata) == 6
+
+
+def test_ome_tiff_export_without_timestamps(tmp_path):
+    """Frames without a time are exported with their index as the time."""
+    stack = _stack_with_times(3)
+    for md in stack.frame_metadata:
+        del md["timestamp"]
+    save_ome_tiff_stack(tmp_path / "no_times.ome.tif", stack)
+    back = load_ome_tiff_stack(tmp_path / "no_times.ome.tif")
+    assert back.get_frame_times() == [0.0, 1.0, 2.0]
+
+
+def test_single_frame_ome_tiff_round_trip(tmp_path):
+    """A one-frame OME-TIFF reloads as a one-frame stack."""
+    stack = _stack_with_times(1)
+    save_ome_tiff_stack(tmp_path / "one.ome.tif", stack)
+    back = load_ome_tiff_stack(tmp_path / "one.ome.tif")
+    assert back.data.shape == (1, 8, 8)
+    np.testing.assert_allclose(back.data[0], stack.data[0].astype(np.float32))
+
+
+def test_plain_tiff_can_be_processed_and_warns_about_pixel_size(tmp_path, caplog):
+    """A plain (non-OME) TIFF loads with default provenance and can be processed."""
+    from playnano.processing.pipeline import ProcessingPipeline
+
+    path = tmp_path / "plain.tif"
+    # minisblack: 3 greyscale frames, not one RGB image.
+    tifffile.imwrite(
+        path, np.ones((3, 8, 8), dtype=np.float32), photometric="minisblack"
+    )
+    with caplog.at_level("WARNING"):
+        stack = load_afm_stack(path, channel="height")
+    assert "pixel size assumed to be 1.0 nm" in caplog.text
+    assert stack.provenance["bundle"]["bundle_type"] == "ome-tiff"
+
+    pipeline = ProcessingPipeline(stack)
+    pipeline.add_filter("zero_mean")
+    pipeline.run()
+    assert len(stack.provenance["processing"]["steps"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("save", "load", "suffix"),
+    [
+        (save_npz_bundle, load_npz_bundle, ".npz"),
+        (save_h5_bundle, load_h5_bundle, ".h5"),
+    ],
+)
+def test_bundles_save_to_a_string_path(tmp_path, save, load, suffix):
+    """NPZ and HDF5 bundles accept the output path as a str as well as a Path."""
+    stack = _stack_with_times(3)
+    save(str(tmp_path / "out" / "stack"), stack)
+    back = load(tmp_path / "out" / f"stack{suffix}")
+    assert back.get_frame_times() == [0.0, 1.0, 2.0]
