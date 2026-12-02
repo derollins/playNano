@@ -189,7 +189,7 @@ def save_ome_tiff_stack(
 # -------------------------------------------------------------------------
 
 
-def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None:
+def save_npz_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) -> None:
     """
     Save a stack, with its layers, masks and metadata, as a NumPy ``.npz`` bundle.
 
@@ -211,7 +211,7 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
 
     Parameters
     ----------
-    path : pathlib.Path
+    path : str or pathlib.Path
         Output file. Its extension is replaced by ``.npz`` (``out/stack``
         becomes ``out/stack.npz``), and missing folders are created.
     stack : AFMImageStack
@@ -232,7 +232,7 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
     >>> from playnano.io.export_data import save_npz_bundle
     >>> save_npz_bundle(Path("output/stack"), stack)  # doctest: +SKIP
     """
-    path = path.with_suffix(".npz")
+    path = check_path_is_path(path).with_suffix(".npz")
     path.parent.mkdir(parents=True, exist_ok=True)
 
     # --- Core metadata ---
@@ -281,7 +281,7 @@ def save_npz_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None
 # -------------------------------------------------------------------------
 # HDF5 Export
 # -------------------------------------------------------------------------
-def save_h5_bundle(path: Path, stack: AFMImageStack, raw: bool = False) -> None:
+def save_h5_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) -> None:
     """
     Save a stack, with its layers, masks and metadata, as an HDF5 bundle.
 

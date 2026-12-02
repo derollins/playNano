@@ -2487,3 +2487,18 @@ def test_plain_tiff_can_be_processed_and_warns_about_pixel_size(tmp_path, caplog
     pipeline.add_filter("zero_mean")
     pipeline.run()
     assert len(stack.provenance["processing"]["steps"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("save", "load", "suffix"),
+    [
+        (save_npz_bundle, load_npz_bundle, ".npz"),
+        (save_h5_bundle, load_h5_bundle, ".h5"),
+    ],
+)
+def test_bundles_save_to_a_string_path(tmp_path, save, load, suffix):
+    """NPZ and HDF5 bundles accept the output path as a str as well as a Path."""
+    stack = _stack_with_times(3)
+    save(str(tmp_path / "out" / "stack"), stack)
+    back = load(tmp_path / "out" / f"stack{suffix}")
+    assert back.get_frame_times() == [0.0, 1.0, 2.0]

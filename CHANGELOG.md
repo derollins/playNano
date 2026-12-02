@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rejected, `stack[np.int64(0)]` raised `TypeError`, and a `np.float32` timestamp was silently replaced by `None`.
   Other NumPy values in `frame_metadata` are converted too, so the metadata can always be saved as JSON. Pixel sizes
   that are `True`, NaN or infinite, previously accepted, are now rejected (#144).
+- `save_npz_bundle` accepts the output path as a string, like `save_h5_bundle`; it raised `AttributeError: 'str'
+  object has no attribute 'with_suffix'` (#144).
 
 ### Deprecated
 
