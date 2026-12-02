@@ -474,6 +474,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -518,6 +519,7 @@
 <span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -619,7 +621,7 @@
 
 <div class="viewcode-block" id="row_median_align_masked">
 <a class="viewcode-back" href="../../../api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.row_median_align_masked">[docs]</a>
-<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.0"</span><span class="p">)</span>
+<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.1"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">row_median_align_masked</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">mask</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Subtract from each row the median of its background pixels.</span>
@@ -635,34 +637,36 @@
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    numpy.ndarray</span>
-<span class="sd">        Row-aligned image, as float64. Rows with no background pixels are left</span>
-<span class="sd">        unchanged.</span>
+<span class="sd">        Row-aligned image, as float64. Rows with no finite background pixels</span>
+<span class="sd">        are left unchanged.</span>
 
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
 <span class="sd">        If ``mask`` and ``data`` have different shapes.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    NaN and infinite pixels are left out of the medians and stay NaN or</span>
+<span class="sd">    infinite. Version 0.1.1 adds this; before, one NaN background pixel made</span>
+<span class="sd">    its whole row NaN.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">mask</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Mask must have same shape as data."</span><span class="p">)</span>
-    <span class="n">aligned</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-    <span class="n">h</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span>
-
-    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">h</span><span class="p">):</span>
-        <span class="n">row</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:]</span>
-        <span class="n">mask_row</span> <span class="o">=</span> <span class="n">mask</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:]</span>
-        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">mask_row</span><span class="p">):</span>
-            <span class="n">med</span> <span class="o">=</span> <span class="mf">0.0</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">med</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="o">~</span><span class="n">mask_row</span><span class="p">])</span>
-        <span class="n">aligned</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:]</span> <span class="o">-=</span> <span class="n">med</span>
-    <span class="k">return</span> <span class="n">aligned</span></div>
+    <span class="n">img</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+    <span class="n">use</span> <span class="o">=</span> <span class="o">~</span><span class="n">mask</span> <span class="o">&amp;</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">():</span>
+        <span class="c1"># A row with no finite background pixels gives NaN and an "All-NaN</span>
+        <span class="c1"># slice" warning; such rows are left unchanged (median 0).</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="ne">RuntimeWarning</span><span class="p">)</span>
+        <span class="n">medians</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nanmedian</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">use</span><span class="p">,</span> <span class="n">img</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">img</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">medians</span><span class="p">,</span> <span class="n">nan</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span></div>
 
 
 
 <div class="viewcode-block" id="zero_mean_masked">
 <a class="viewcode-back" href="../../../api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.zero_mean_masked">[docs]</a>
-<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.2.0"</span><span class="p">)</span>
+<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.2.1"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">zero_mean_masked</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">mask</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Subtract the mean height of the background so it is centred on zero.</span>
@@ -684,27 +688,31 @@
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
-<span class="sd">        If ``mask`` and ``data`` have different shapes, or every pixel is</span>
-<span class="sd">        masked.</span>
+<span class="sd">        If ``mask`` and ``data`` have different shapes, or the mask covers</span>
+<span class="sd">        every finite pixel.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    NaN and infinite pixels are left out of the mean and stay NaN or infinite;</span>
+<span class="sd">    an image with no finite pixels is returned unchanged. Version 0.2.1 adds</span>
+<span class="sd">    this; before, one NaN background pixel made the whole frame NaN.</span>
 <span class="sd">    """</span>
-    <span class="n">img</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">img</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">mask</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
             <span class="s2">"Masked zero_mean filter selected but no mask found. Applying unmasked."</span>
         <span class="p">)</span>
-        <span class="n">mean_val</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
+        <span class="n">use</span> <span class="o">=</span> <span class="n">finite</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">mask</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">img</span><span class="o">.</span><span class="n">shape</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Mask must have same shape as data."</span><span class="p">)</span>
-        <span class="c1"># Compute mean over background (where mask is False)</span>
-        <span class="n">unmasked</span> <span class="o">=</span> <span class="n">img</span><span class="p">[</span><span class="o">~</span><span class="n">mask</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">unmasked</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">mean_val</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">"Mask excludes all pixels — cannot compute mean. "</span>
-                <span class="s2">"zero_mean applied without mask."</span>
-            <span class="p">)</span>
-        <span class="n">mean_val</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">unmasked</span><span class="p">)</span>
+        <span class="n">use</span> <span class="o">=</span> <span class="o">~</span><span class="n">mask</span> <span class="o">&amp;</span> <span class="n">finite</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">img</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">use</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Mask excludes all finite pixels, cannot compute mean."</span><span class="p">)</span>
+    <span class="n">mean_val</span> <span class="o">=</span> <span class="n">img</span><span class="p">[</span><span class="n">use</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Mean value calculated: </span><span class="si">{</span><span class="n">mean_val</span><span class="si">}</span><span class="s2">. Subtracting."</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">img</span> <span class="o">-</span> <span class="n">mean_val</span></div>
 
@@ -712,7 +720,7 @@
 
 <div class="viewcode-block" id="zero_median_masked">
 <a class="viewcode-back" href="../../../api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.zero_median_masked">[docs]</a>
-<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.0"</span><span class="p">)</span>
+<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.1"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">zero_median_masked</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">mask</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Subtract the median height of the background so it is centred on zero.</span>
@@ -734,24 +742,31 @@
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
-<span class="sd">        If ``mask`` and ``data`` have different shapes, or every pixel is</span>
-<span class="sd">        masked.</span>
+<span class="sd">        If ``mask`` and ``data`` have different shapes, or the mask covers</span>
+<span class="sd">        every finite pixel.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    NaN and infinite pixels are left out of the median and stay NaN or</span>
+<span class="sd">    infinite; an image with no finite pixels is returned unchanged. Version</span>
+<span class="sd">    0.1.1 adds this; before, one NaN background pixel made the whole frame NaN.</span>
 <span class="sd">    """</span>
-    <span class="n">img</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">img</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">mask</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
             <span class="s2">"Masked zero_median filter selected but no mask found. Applying unmasked."</span>
         <span class="p">)</span>
-        <span class="n">median_val</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
+        <span class="n">use</span> <span class="o">=</span> <span class="n">finite</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">mask</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">img</span><span class="o">.</span><span class="n">shape</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Mask must have same shape as data."</span><span class="p">)</span>
-        <span class="c1"># Compute median over background (where mask is False)</span>
-        <span class="n">unmasked</span> <span class="o">=</span> <span class="n">img</span><span class="p">[</span><span class="o">~</span><span class="n">mask</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">unmasked</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Mask excludes all pixels, cannot compute median."</span><span class="p">)</span>
-        <span class="n">median_val</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">unmasked</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">img</span> <span class="o">-</span> <span class="n">median_val</span></div>
+        <span class="n">use</span> <span class="o">=</span> <span class="o">~</span><span class="n">mask</span> <span class="o">&amp;</span> <span class="n">finite</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">img</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">use</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Mask excludes all finite pixels, cannot compute median."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">img</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">img</span><span class="p">[</span><span class="n">use</span><span class="p">])</span></div>
 
 
 

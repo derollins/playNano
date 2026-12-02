@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -525,7 +526,8 @@ nm. Frames are taken in file-name order.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>folder_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/library/pathlib.html#pathlib.Path" title="(in Python v3.15)"><em>pathlib.Path</em></a>) – Folder of <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> files, one per frame. Files are sorted by name.</p></li>
+<li><p><strong>folder_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/library/pathlib.html#pathlib.Path" title="(in Python v3.15)"><em>pathlib.Path</em></a>) – Folder of <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> files, one per frame (the extension may be in any
+case). See Notes for the frame order.</p></li>
 <li><p><strong>channel</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Channel to load, for example <code class="docutils literal notranslate"><span class="pre">&quot;height_trace&quot;</span></code>; the same names as
 AFMReader’s <code class="docutils literal notranslate"><span class="pre">load_jpk</span></code>.</p></li>
 <li><p><strong>flip_image</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Passed to AFMReader’s <code class="docutils literal notranslate"><span class="pre">load_jpk</span></code>, which flips each frame vertically
@@ -552,6 +554,26 @@ interlaced, worked out from the frame timing.</p>
 </ul>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>JPK saves a video as a folder named after the time recording started, for
+example <code class="docutils literal notranslate"><span class="pre">imaging-15.25.49.419</span></code>, holding one file per frame named after
+the time that frame was saved, for example
+<code class="docutils literal notranslate"><span class="pre">save_AB1-2025.01.29-15.25.49.455.jpk</span></code>,
+<code class="docutils literal notranslate"><span class="pre">save_AB1-2025.01.29-15.25.53.740.jpk</span></code>. Every <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> file in the
+folder is loaded as one stack.</p>
+<p>The files do not record a frame index, so frames are put in acquisition
+order like this:</p>
+<ol class="arabic simple">
+<li><p>If every file has a recorded time and no two are equal, by time.</p></li>
+<li><p>Otherwise by file name, with numbers compared as numbers
+(<code class="docutils literal notranslate"><span class="pre">frame_2</span></code> before <code class="docutils literal notranslate"><span class="pre">frame_10</span></code>).</p></li>
+</ol>
+<p>A warning is logged when the time order differs from the name order.
+<code class="docutils literal notranslate"><span class="pre">stack.acquisition[&quot;frame_order&quot;]</span></code> records which rule was used
+(<code class="docutils literal notranslate"><span class="pre">&quot;acquisition_time&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;file_name&quot;</span></code>) and
+<code class="docutils literal notranslate"><span class="pre">stack.acquisition[&quot;frame_order_source&quot;]</span></code> the time field, if any.
+The time is each file’s <code class="docutils literal notranslate"><span class="pre">StartDate</span></code> tag (millisecond precision). For
+folders named as above, name order and time order agree.</p>
 </dd></dl>
 
 </section>

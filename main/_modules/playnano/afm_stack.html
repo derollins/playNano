@@ -474,6 +474,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -520,6 +521,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">importlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">metadata</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
@@ -534,7 +536,7 @@
     <span class="n">video_processing</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">playnano.utils.io_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">FRAME_METADATA_KEYS</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">playnano.utils.time_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">normalize_timestamps</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">playnano.utils.time_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">normalise_timestamps</span>
 
 <span class="c1"># Built-in filters and mask dictionaries</span>
 <span class="n">FILTER_MAP</span> <span class="o">=</span> <span class="n">filters</span><span class="o">.</span><span class="n">register_filters</span><span class="p">()</span>
@@ -564,7 +566,8 @@
 <span class="sd">        without copying.</span>
 <span class="sd">    pixel_size_nm : int or float</span>
 <span class="sd">        Pixel size in nm, used when a frame has no ``frame_pixel_size_nm``. Must</span>
-<span class="sd">        be a positive Python ``int`` or ``float``: NumPy numbers are rejected.</span>
+<span class="sd">        be a positive, finite number; NumPy numbers are accepted. Stored as a</span>
+<span class="sd">        Python ``float``.</span>
 <span class="sd">    channel : str</span>
 <span class="sd">        Channel name, for example ``"height_trace"``.</span>
 <span class="sd">    file_path : str or pathlib.Path</span>
@@ -574,8 +577,10 @@
 <span class="sd">        One dict per frame, with keys from ``FRAME_METADATA_KEYS`` in</span>
 <span class="sd">        :mod:`playnano.utils.io_utils`; other keys give a warning. A shorter</span>
 <span class="sd">        list is padded with empty dicts. Timestamps are converted with</span>
-<span class="sd">        :func:`playnano.utils.time_utils.normalize_timestamps`, and a frame</span>
-<span class="sd">        without one gets ``"timestamp": None``. Default is None (no metadata).</span>
+<span class="sd">        :func:`playnano.utils.time_utils.normalise_timestamps`, and a frame</span>
+<span class="sd">        without one gets ``"timestamp": None``. NumPy numbers in the dicts are</span>
+<span class="sd">        stored as Python numbers, so the metadata can be saved as JSON.</span>
+<span class="sd">        Default is None (no metadata).</span>
 
 <span class="sd">    Attributes</span>
 <span class="sd">    ----------</span>
@@ -650,14 +655,17 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"`data` must be a 3D array (n_frames, height, width); got shape </span><span class="si">{</span><span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span>  <span class="c1"># noqa</span>
             <span class="p">)</span>
-        <span class="c1"># Validate pixel_size_nm</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">pixel_size_nm</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">))</span> <span class="ow">or</span> <span class="n">pixel_size_nm</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="c1"># Validate pixel_size_nm: any real number (NumPy too), but not bool</span>
+        <span class="n">is_number</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span>
+            <span class="n">pixel_size_nm</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">)</span>
+        <span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">pixel_size_nm</span><span class="p">,</span> <span class="p">(</span><span class="nb">bool</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">))</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">is_number</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">pixel_size_nm</span><span class="p">)</span> <span class="ow">or</span> <span class="n">pixel_size_nm</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"`pixel_size_nm` must be a positive number; got </span><span class="si">{</span><span class="n">pixel_size_nm</span><span class="si">!r}</span><span class="s2">"</span>
             <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">data</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">pixel_size_nm</span> <span class="o">=</span> <span class="n">pixel_size_nm</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pixel_size_nm</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">pixel_size_nm</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span> <span class="o">=</span> <span class="n">channel</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">file_path</span> <span class="o">=</span> <span class="n">file_path</span>
 
@@ -673,8 +681,20 @@
                 <span class="sa">f</span><span class="s2">"Metadata length (</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">frame_metadata</span><span class="p">)</span><span class="si">}</span><span class="s2">) does not match number of frames (</span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2">)."</span>  <span class="c1"># noqa: E501</span>
             <span class="p">)</span>
 
-        <span class="c1"># Normalize all timestamps</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span> <span class="o">=</span> <span class="n">normalize_timestamps</span><span class="p">(</span><span class="n">frame_metadata</span><span class="p">)</span>
+        <span class="c1"># Normalise timestamps first: each frame's "timestamp" becomes seconds</span>
+        <span class="c1"># (float) or None.</span>
+        <span class="n">normalised</span> <span class="o">=</span> <span class="n">normalise_timestamps</span><span class="p">(</span><span class="n">frame_metadata</span><span class="p">)</span>
+
+        <span class="c1"># Then store any NumPy numbers as Python numbers, so the metadata can be</span>
+        <span class="c1"># saved as JSON.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">md</span> <span class="ow">in</span> <span class="n">normalised</span><span class="p">:</span>  <span class="c1"># one dict per frame</span>
+            <span class="n">clean</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">md</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">generic</span><span class="p">):</span>  <span class="c1"># any NumPy number, e.g. np.float32</span>
+                    <span class="n">value</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">item</span><span class="p">()</span>  <span class="c1"># -&gt; plain Python float, int or bool</span>
+                <span class="n">clean</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">clean</span><span class="p">)</span>
 
         <span class="c1"># Check only known keys are present in frame_metadata</span>
         <span class="n">_known</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">FRAME_METADATA_KEYS</span><span class="p">)</span>
@@ -886,8 +906,11 @@
 <span class="sd">            New 3D array of same shape as arr. If filtering fails on a frame,</span>
 <span class="sd">            original frame is kept (and a warning/error is logged).</span>
 <span class="sd">        """</span>
-        <span class="n">n_frames</span><span class="p">,</span> <span class="n">H</span><span class="p">,</span> <span class="n">W</span> <span class="o">=</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span>
-        <span class="n">new_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span>
+        <span class="n">n_frames</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span>
+        <span class="c1"># Filters return float; an integer or bool output array would truncate</span>
+        <span class="c1"># their results.</span>
+        <span class="n">out_dtype</span> <span class="o">=</span> <span class="n">arr</span><span class="o">.</span><span class="n">dtype</span> <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">arr</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">)</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span>
+        <span class="n">new_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">arr</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">out_dtype</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">mask</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">step_name</span> <span class="ow">in</span> <span class="n">MASK_FILTERS_MAP</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Mask present and masked </span><span class="si">{</span><span class="n">step_name</span><span class="si">}</span><span class="s2"> filter selected."</span><span class="p">)</span>
@@ -1045,13 +1068,12 @@
         <span class="k">if</span> <span class="s2">"frame_metadata_before_edit"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">state_backups</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">state_backups</span><span class="p">[</span><span class="s2">"frame_metadata_before_edit"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span><span class="p">)</span>
 
-        <span class="c1"># Update frame metadata by removing corresponding entries</span>
-        <span class="n">dropped_indices</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"indices_to_drop"</span><span class="p">,</span> <span class="p">[])</span>
-        <span class="k">if</span> <span class="n">dropped_indices</span><span class="p">:</span>
+        <span class="c1"># Update frame metadata by removing corresponding entries. The indices</span>
+        <span class="c1"># may be a list or a NumPy array, so test the length, not truthiness.</span>
+        <span class="n">dropped</span> <span class="o">=</span> <span class="p">{</span><span class="nb">int</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">ravel</span><span class="p">(</span><span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"indices_to_drop"</span><span class="p">,</span> <span class="p">[]))}</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dropped</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="n">meta</span>
-                <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">meta</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">i</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">dropped_indices</span>
+                <span class="n">meta</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">meta</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span><span class="p">)</span> <span class="k">if</span> <span class="n">i</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">dropped</span>
             <span class="p">]</span>
 
         <span class="c1"># Optional: sanity check</span>
@@ -1116,7 +1138,7 @@
         <span class="kn">from</span><span class="w"> </span><span class="nn">playnano.io.loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_afm_stack</span>
 
         <span class="n">afm</span> <span class="o">=</span> <span class="n">load_afm_stack</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">channel</span><span class="p">)</span>
-        <span class="n">afm</span><span class="o">.</span><span class="n">frame_metadata</span> <span class="o">=</span> <span class="n">normalize_timestamps</span><span class="p">(</span><span class="n">afm</span><span class="o">.</span><span class="n">frame_metadata</span><span class="p">)</span>
+        <span class="n">afm</span><span class="o">.</span><span class="n">frame_metadata</span> <span class="o">=</span> <span class="n">normalise_timestamps</span><span class="p">(</span><span class="n">afm</span><span class="o">.</span><span class="n">frame_metadata</span><span class="p">)</span>
         <span class="n">afm</span><span class="o">.</span><span class="n">provenance</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"processing"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"steps"</span><span class="p">:</span> <span class="p">[],</span> <span class="s2">"keys_by_name"</span><span class="p">:</span> <span class="p">{}})</span>
 
         <span class="k">return</span> <span class="n">afm</span></div>
@@ -1236,7 +1258,7 @@
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
 <span class="sd">        idx : int or slice</span>
-<span class="sd">            A Python ``int`` gives that frame; NumPy integers are not accepted. A</span>
+<span class="sd">            An integer (Python or NumPy) gives that frame. A</span>
 <span class="sd">            slice gives a new stack with those frames and their metadata, the same</span>
 <span class="sd">            pixel size, channel and file path, and no processed data, masks,</span>
 <span class="sd">            results or provenance. Its data is a view of this stack's data.</span>
@@ -1249,12 +1271,12 @@
 <span class="sd">        Raises</span>
 <span class="sd">        ------</span>
 <span class="sd">        TypeError</span>
-<span class="sd">            If ``idx`` is neither an ``int`` nor a slice.</span>
+<span class="sd">            If ``idx`` is neither an integer nor a slice.</span>
 <span class="sd">        IndexError</span>
-<span class="sd">            If an ``int`` index is out of range.</span>
+<span class="sd">            If an integer index is out of range.</span>
 <span class="sd">        """</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">idx</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">idx</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">)):</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">idx</span><span class="p">)]</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">idx</span><span class="p">,</span> <span class="nb">slice</span><span class="p">):</span>
             <span class="n">sub_data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
             <span class="n">sub_meta</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame_metadata</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
@@ -1312,11 +1334,17 @@
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Save the analysis results as a JSON file. Currently always raises an error.</span>
 
+<span class="sd">        .. deprecated:: 0.5.5</span>
+<span class="sd">            ``export_analysis_log`` has never worked and will be removed in</span>
+<span class="sd">            0.6.0. Save the log while the analysis runs with</span>
+<span class="sd">            ``AnalysisPipeline().run(stack, log_to="log.json")`` (arrays</span>
+<span class="sd">            summarised), or write every value with</span>
+<span class="sd">            ``export_analysis_to_json("results.json", record)``, where</span>
+<span class="sd">            ``record`` is what :meth:`~playnano.analysis.pipeline.AnalysisPipeline.run`</span>
+<span class="sd">            returns (see :func:`playnano.analysis.export.export_analysis_to_json`).</span>
+
 <span class="sd">        It looks for results in an ``analysis_results`` attribute, which nothing in</span>
 <span class="sd">        playNano sets, so it raises ``ValueError`` even after an analysis has run.</span>
-<span class="sd">        To save results, pass the record returned by</span>
-<span class="sd">        :meth:`playnano.analysis.pipeline.AnalysisPipeline.run` to</span>
-<span class="sd">        :func:`playnano.analysis.export.export_analysis_to_json`.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -1328,6 +1356,14 @@
 <span class="sd">        ValueError</span>
 <span class="sd">            If the stack has no ``analysis_results`` attribute, or it is empty.</span>
 <span class="sd">        """</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+            <span class="s2">"AFMImageStack.export_analysis_log has never worked and will be removed "</span>
+            <span class="s2">"in 0.6.0; use AnalysisPipeline.run(stack, log_to=path), or "</span>
+            <span class="s2">"playnano.analysis.export.export_analysis_to_json(path, record) with the "</span>
+            <span class="s2">"record that run() returns."</span><span class="p">,</span>
+            <span class="ne">FutureWarning</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">playnano.analysis.utils.common</span><span class="w"> </span><span class="kn">import</span> <span class="n">NumpyEncoder</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"analysis_results"</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">analysis_results</span><span class="p">:</span>
@@ -1348,9 +1384,15 @@
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Apply processing steps by name, without recording provenance.</span>
 
-<span class="sd">        A quick way to process a stack interactively. For processing you can</span>
-<span class="sd">        repeat and report, use</span>
-<span class="sd">        :class:`playnano.processing.pipeline.ProcessingPipeline`.</span>
+<span class="sd">        .. deprecated:: 0.5.5</span>
+<span class="sd">            ``apply`` does not record provenance and will be removed in 0.6.0.</span>
+<span class="sd">            Use :class:`playnano.processing.pipeline.ProcessingPipeline`, which</span>
+<span class="sd">            records every step, for example</span>
+<span class="sd">            ``ProcessingPipeline(stack).add_filter("remove_plane").run()``</span>
+<span class="sd">            (see Examples). Two differences: the pipeline takes keyword</span>
+<span class="sd">            arguments per step (``apply`` passed the same ones to every step),</span>
+<span class="sd">            and mask steps are added with ``add_mask``, filters with</span>
+<span class="sd">            ``add_filter``.</span>
 
 <span class="sd">        Each name is looked up in this order:</span>
 
@@ -1398,11 +1440,19 @@
 <span class="sd">        &gt;&gt;&gt; from playnano.afm_stack import AFMImageStack</span>
 <span class="sd">        &gt;&gt;&gt; yy, xx = np.mgrid[0:32, 0:32]</span>
 <span class="sd">        &gt;&gt;&gt; data = np.stack([0.1 * xx + 0.05 * yy] * 2).astype(float)</span>
+<span class="sd">        &gt;&gt;&gt; from playnano.processing.pipeline import ProcessingPipeline</span>
 <span class="sd">        &gt;&gt;&gt; stack = AFMImageStack(data, 1.0, "height_trace", "demo.h5-jpk")</span>
-<span class="sd">        &gt;&gt;&gt; out = stack.apply(["remove_plane"])</span>
-<span class="sd">        &gt;&gt;&gt; sorted(stack.processed), bool(np.allclose(out, 0))</span>
-<span class="sd">        (['raw', 'remove_plane'], True)</span>
+<span class="sd">        &gt;&gt;&gt; out = ProcessingPipeline(stack).add_filter("remove_plane").run()</span>
+<span class="sd">        &gt;&gt;&gt; bool(np.allclose(out, 0)), len(stack.provenance["processing"]["steps"])</span>
+<span class="sd">        (True, 1)</span>
 <span class="sd">        """</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+            <span class="s2">"AFMImageStack.apply does not record provenance and will be removed "</span>
+            <span class="s2">"in 0.6.0; use playnano.processing.pipeline.ProcessingPipeline, for "</span>
+            <span class="s1">'example ProcessingPipeline(stack).add_filter("remove_plane").run().'</span><span class="p">,</span>
+            <span class="ne">FutureWarning</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="c1"># 1) Snapshot raw data once</span>
         <span class="k">if</span> <span class="s2">"raw"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">processed</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">processed</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>

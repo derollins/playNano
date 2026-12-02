@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -527,8 +528,9 @@ of background fits.</p>
 <span class="sig-prename descclassname"><span class="pre">playnano.processing.mask_generators.</span></span><span class="sig-name descname"><span class="pre">mask_adaptive</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><span class="pre">ndarray</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">block_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">15</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">offset</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><span class="pre">ndarray</span></a></span></span><a class="reference internal" href="../_modules/playnano/processing/mask_generators.html#mask_adaptive"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#playnano.processing.mask_generators.mask_adaptive" title="Link to this definition">¶</a></dt>
 <dd><p>Mask pixels above the mean of their local block.</p>
 <p>The image is divided into non-overlapping square blocks of <code class="docutils literal notranslate"><span class="pre">block_size</span></code>
-pixels (smaller at the right and bottom edges), and each pixel is compared
-with the mean of its own block.</p>
+pixels, starting at the first row and column that contain finite pixels
+(blocks are smaller at the right and bottom edges), and each pixel is
+compared with the mean of the finite pixels of its own block.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -540,12 +542,19 @@ Default is 0.0.</p></li>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>Boolean mask, True where a pixel is greater than its block mean plus
-<code class="docutils literal notranslate"><span class="pre">offset</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">offset</span></code>. NaN and infinite pixels are False.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>Starting the blocks at the finite data, not at the frame’s corner, means
+NaN padding from alignment does not move them: a padded frame gives the
+same mask as the frame cropped to its finite pixels. Frames without NaN
+rows or columns at the top or left give the same mask as before.</p>
+<p>Version 0.1.1 adds this, and takes block means over finite pixels; before,
+a block containing one NaN pixel was left out of the mask entirely.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -582,12 +591,16 @@ masked. Default is 1.0.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Boolean mask, True where <code class="docutils literal notranslate"><span class="pre">data</span> <span class="pre">-</span> <span class="pre">mean(data)</span> <span class="pre">&gt;</span> <span class="pre">factor</span> <span class="pre">*</span> <span class="pre">std(data)</span></code>.</p>
+<dd class="field-even"><p>Boolean mask, True where <code class="docutils literal notranslate"><span class="pre">data</span> <span class="pre">-</span> <span class="pre">mean(data)</span> <span class="pre">&gt;</span> <span class="pre">factor</span> <span class="pre">*</span> <span class="pre">std(data)</span></code>.
+NaN and infinite pixels are False.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>The mean and standard deviation are taken over finite pixels. Version
+0.1.1 adds this; before, one NaN pixel gave an empty mask.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -607,7 +620,7 @@ closing. Default is 3.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Boolean mask after closing.</p>
+<dd class="field-even"><p>Boolean mask after closing. NaN and infinite pixels are False.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
@@ -620,6 +633,12 @@ closing. Default is 3.</p></li>
 </dd>
 </dl>
 </div>
+<p class="rubric">Notes</p>
+<p>The image edges are extended before closing and trimmed afterwards, so
+features touching the edge are not eroded. Version 0.2.0 adds this and
+keeps NaN pixels out of the mask; before, closing removed a border about
+<code class="docutils literal notranslate"><span class="pre">structure_size</span></code> pixels wide (an all-foreground 8 x 8 frame kept 36 of
+64 pixels).</p>
 </dd></dl>
 
 <dl class="py function">

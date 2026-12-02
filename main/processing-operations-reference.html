@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -555,19 +556,19 @@ module <a class="reference internal" href="api/playnano.processing.masked_filter
 <td><p>order (int), default: 2</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="api/playnano.processing.filters.html#playnano.processing.filters.row_median_align" title="playnano.processing.filters.row_median_align"><code class="xref py py-func docutils literal notranslate"><span class="pre">row_median_align()</span></code></a></p></td>
-<td><p>Subtract row-wise median to remove horizontal banding. Can be masked (<a class="reference internal" href="api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.row_median_align_masked" title="playnano.processing.masked_filters.row_median_align_masked"><code class="xref py py-func docutils literal notranslate"><span class="pre">row_median_align_masked()</span></code></a>).</p></td>
+<td><p>Subtract row-wise median to remove horizontal banding. NaN pixels are ignored and stay NaN. Can be masked (<a class="reference internal" href="api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.row_median_align_masked" title="playnano.processing.masked_filters.row_median_align_masked"><code class="xref py py-func docutils literal notranslate"><span class="pre">row_median_align_masked()</span></code></a>).</p></td>
 <td><p>None</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="api/playnano.processing.filters.html#playnano.processing.filters.zero_mean" title="playnano.processing.filters.zero_mean"><code class="xref py py-func docutils literal notranslate"><span class="pre">zero_mean()</span></code></a></p></td>
-<td><p>Subtract global mean (optionally masked). Can be masked (<a class="reference internal" href="api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.zero_mean_masked" title="playnano.processing.masked_filters.zero_mean_masked"><code class="xref py py-func docutils literal notranslate"><span class="pre">zero_mean_masked()</span></code></a>).</p></td>
+<td><p>Subtract global mean. NaN pixels are ignored and stay NaN. Can be masked (<a class="reference internal" href="api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.zero_mean_masked" title="playnano.processing.masked_filters.zero_mean_masked"><code class="xref py py-func docutils literal notranslate"><span class="pre">zero_mean_masked()</span></code></a>).</p></td>
 <td><p>None</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="api/playnano.processing.filters.html#playnano.processing.filters.zero_median" title="playnano.processing.filters.zero_median"><code class="xref py py-func docutils literal notranslate"><span class="pre">zero_median()</span></code></a></p></td>
-<td><p>Subtract global median (optionally masked). Can be masked (<a class="reference internal" href="api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.zero_median_masked" title="playnano.processing.masked_filters.zero_median_masked"><code class="xref py py-func docutils literal notranslate"><span class="pre">zero_median_masked()</span></code></a>).</p></td>
+<td><p>Subtract global median. NaN pixels are ignored and stay NaN. Can be masked (<a class="reference internal" href="api/playnano.processing.masked_filters.html#playnano.processing.masked_filters.zero_median_masked" title="playnano.processing.masked_filters.zero_median_masked"><code class="xref py py-func docutils literal notranslate"><span class="pre">zero_median_masked()</span></code></a>).</p></td>
 <td><p>None</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="api/playnano.processing.filters.html#playnano.processing.filters.gaussian_filter" title="playnano.processing.filters.gaussian_filter"><code class="xref py py-func docutils literal notranslate"><span class="pre">gaussian_filter()</span></code></a></p></td>
-<td><p>Apply Gaussian smoothing.</p></td>
+<td><p>Apply Gaussian smoothing. NaN pixels stay NaN and do not spread; their neighbours are smoothed using finite pixels only.</p></td>
 <td><p>sigma (float), default: 1.0</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="api/playnano.processing.filters.html#playnano.processing.filters.vertical_flip" title="playnano.processing.filters.vertical_flip"><code class="xref py py-func docutils literal notranslate"><span class="pre">vertical_flip()</span></code></a></p></td>
@@ -583,7 +584,8 @@ module <a class="reference internal" href="api/playnano.processing.masked_filter
 <p><a class="reference internal" href="api/playnano.processing.mask_generators.html#module-playnano.processing.mask_generators" title="playnano.processing.mask_generators"><code class="xref py py-mod docutils literal notranslate"><span class="pre">playnano.processing.mask_generators</span></code></a></p>
 <p>These functions generate boolean masks to exclude regions from filters (if a
 <a class="reference internal" href="api/playnano.processing.masked_filters.html#module-playnano.processing.masked_filters" title="playnano.processing.masked_filters"><code class="xref py py-mod docutils literal notranslate"><span class="pre">masked_filters</span></code></a> function is available) or be used in
-analysis.</p>
+analysis. NaN pixels, such as the padding left by alignment, are never masked,
+and statistics such as means are taken over finite pixels only.</p>
 <div class="table-wrapper colwidths-given docutils container">
 <table class="docutils align-default">
 <colgroup>

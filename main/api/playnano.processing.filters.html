@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -546,6 +547,19 @@ frame of a stack. Masked versions of the flattening filters are in
 </dd>
 </dl>
 </div>
+<p class="rubric">Notes</p>
+<p>NaN and infinite pixels stay NaN or infinite, and do not spread:</p>
+<ul class="simple">
+<li><p>If they form bands around a fully finite rectangle, as NaN padding from
+alignment does, the rectangle is smoothed on its own, so the result is
+the same as smoothing the frame cropped to that rectangle.</p></li>
+<li><p>Otherwise each finite pixel is smoothed using only its finite neighbours
+(normalised convolution: the image, with those pixels set to 0, and a map
+of the finite pixels are both smoothed, and the first is divided by the
+second).</p></li>
+</ul>
+<p>Images without NaN or infinite pixels give the same result as before.
+Version 0.1.1 adds this; before, NaN spread by about <code class="docutils literal notranslate"><span class="pre">4</span> <span class="pre">*</span> <span class="pre">sigma</span></code> pixels.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -637,6 +651,11 @@ in the output. Version 0.1.1 fits with NumPy instead of scikit-learn
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>Each median is taken over the row’s finite pixels, so NaN padding from
+alignment does not affect it; NaN and infinite pixels stay NaN or infinite,
+and a row with no finite pixels is left unchanged. Version 0.1.1 adds this;
+before, one NaN pixel made its whole row NaN.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -678,6 +697,10 @@ in the output. Version 0.1.1 fits with NumPy instead of scikit-learn
 </dd>
 </dl>
 </div>
+<p class="rubric">Notes</p>
+<p>The mean is taken over finite pixels, so NaN padding from alignment does
+not affect it; NaN and infinite pixels stay NaN or infinite. Version 0.2.1
+adds this; before, one NaN pixel made the whole frame NaN.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -702,6 +725,10 @@ in the output. Version 0.1.1 fits with NumPy instead of scikit-learn
 </dd>
 </dl>
 </div>
+<p class="rubric">Notes</p>
+<p>The median is taken over finite pixels, so NaN padding from alignment does
+not affect it; NaN and infinite pixels stay NaN or infinite. Version 0.1.1
+adds this; before, one NaN pixel made the whole frame NaN.</p>
 </dd></dl>
 
 </section>

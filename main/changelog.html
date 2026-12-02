@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -522,10 +523,78 @@
 <p>The format is based on <a class="reference external" href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>,
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/compare/v0.5.4...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h3>
+<h3><a class="reference external" href="https://github.com/derollins/playNano/compare/v0.5.5...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h3>
 </section>
 <section id="id1">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.4">0.5.4</a> - 2026-11-27<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h3>
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.5">0.5.5</a> - 2026-12-02<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h3>
+<p>This release fixes filters that turned NaN-padded frames (from <code class="docutils literal notranslate"><span class="pre">align_frames</span></code>) entirely into NaN, integer stacks
+being truncated, <code class="docutils literal notranslate"><span class="pre">mask_morphological</span></code> eroding frame edges, and folders of <code class="docutils literal notranslate"><span class="pre">.spm</span></code> and <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> files loading out of
+order; these change results. It also fixes several export and reload failures, accepts NumPy numbers throughout
+<code class="docutils literal notranslate"><span class="pre">AFMImageStack</span></code>, and deprecates <code class="docutils literal notranslate"><span class="pre">AFMImageStack.apply</span></code> and <code class="docutils literal notranslate"><span class="pre">export_analysis_log</span></code>.</p>
+<section id="fixed">
+<h4>Fixed<a class="headerlink" href="#fixed" title="Link to this heading">¶</a></h4>
+<ul class="simple">
+<li><p><strong>Filters after alignment no longer turn whole frames into NaN (changes results).</strong> <code class="docutils literal notranslate"><span class="pre">align_frames</span></code> pads shifted
+frames with NaN by default, and <code class="docutils literal notranslate"><span class="pre">zero_mean</span></code>, <code class="docutils literal notranslate"><span class="pre">zero_median</span></code> and <code class="docutils literal notranslate"><span class="pre">row_median_align</span></code> (and their masked versions) then
+returned frames that were entirely NaN: on the bundled <code class="docutils literal notranslate"><span class="pre">.aris</span></code> file, aligning and then flattening left every frame
+NaN. <code class="docutils literal notranslate"><span class="pre">mask_mean_offset</span></code> returned an empty mask, <code class="docutils literal notranslate"><span class="pre">mask_adaptive</span></code> left out every block containing a NaN pixel, and
+<code class="docutils literal notranslate"><span class="pre">gaussian_filter</span></code> spread the NaN by about <code class="docutils literal notranslate"><span class="pre">4</span> <span class="pre">*</span> <span class="pre">sigma</span></code> pixels. These now use only finite pixels and keep NaN where it
+was, so a NaN-padded frame gives the same result as the frame cropped to its finite pixels; <code class="docutils literal notranslate"><span class="pre">mask_adaptive</span></code> now
+starts its blocks at the first finite row and column, so padding does not move them. Frames without NaN give the
+same results as before (#139).</p></li>
+<li><p><strong>Per-frame filters on integer stacks are no longer truncated (changes results).</strong> The output kept the input’s
+integer type, so <code class="docutils literal notranslate"><span class="pre">zero_mean</span></code> on an <code class="docutils literal notranslate"><span class="pre">int32</span></code> stack gave <code class="docutils literal notranslate"><span class="pre">-2</span></code> instead of <code class="docutils literal notranslate"><span class="pre">-2.5</span></code>. Integer stacks now give float64
+results (#139).</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">mask_morphological</span></code> no longer erodes the frame edges (changes results).</strong> Closing removed a border about
+<code class="docutils literal notranslate"><span class="pre">structure_size</span></code> pixels wide, so features touching the edge were lost or shrunk; an all-foreground 8×8 frame kept
+36 of 64 pixels. NaN pixels are no longer masked (#139).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">replace_nan</span></code> on a 2D frame with <code class="docutils literal notranslate"><span class="pre">mode=&quot;mean&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;median&quot;</span></code> filled each NaN with the mean or median of its row; it
+now uses the whole frame (#139).</p></li>
+<li><p>Filter versions: <code class="docutils literal notranslate"><span class="pre">zero_mean</span></code> and <code class="docutils literal notranslate"><span class="pre">zero_mean_masked</span></code> 0.2.1; <code class="docutils literal notranslate"><span class="pre">zero_median</span></code>, <code class="docutils literal notranslate"><span class="pre">zero_median_masked</span></code>, <code class="docutils literal notranslate"><span class="pre">row_median_align</span></code>,
+<code class="docutils literal notranslate"><span class="pre">row_median_align_masked</span></code>, <code class="docutils literal notranslate"><span class="pre">gaussian_filter</span></code>, <code class="docutils literal notranslate"><span class="pre">mask_mean_offset</span></code>, <code class="docutils literal notranslate"><span class="pre">mask_adaptive</span></code> and <code class="docutils literal notranslate"><span class="pre">replace_nan</span></code> 0.1.1;
+<code class="docutils literal notranslate"><span class="pre">mask_morphological</span></code> 0.2.0.</p></li>
+<li><p><strong>Folders of <code class="docutils literal notranslate"><span class="pre">.spm</span></code> or <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> files load in acquisition order.</strong> Files were sorted as text, so <code class="docutils literal notranslate"><span class="pre">frame_10</span></code> loaded
+before <code class="docutils literal notranslate"><span class="pre">frame_2</span></code>, with no warning. Frames are now ordered by their recorded times (JPK <code class="docutils literal notranslate"><span class="pre">StartDate</span></code>; SPM
+<code class="docutils literal notranslate"><span class="pre">Relative</span> <span class="pre">frame</span> <span class="pre">time</span></code>, or <code class="docutils literal notranslate"><span class="pre">Date</span></code> when all frames are in different seconds) when every file has a distinct time, and
+otherwise by name with numbers compared as numbers. A warning is logged when the time and name orders differ, and
+<code class="docutils literal notranslate"><span class="pre">stack.acquisition[&quot;frame_order&quot;]</span></code> records which was used. Upper-case <code class="docutils literal notranslate"><span class="pre">.JPK</span></code> files are now found on Linux and
+macOS (#142).</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">.spm</span></code> frame times use <code class="docutils literal notranslate"><span class="pre">Date</span></code> when <code class="docutils literal notranslate"><span class="pre">Relative</span> <span class="pre">frame</span> <span class="pre">time</span></code> is missing (changes results).</strong> Times were evenly spaced
+from the scan rate, hiding pauses between captures. When every file’s <code class="docutils literal notranslate"><span class="pre">Date</span></code> is different, the times now come
+from it, to the nearest second; otherwise the scan-rate spacing is kept (#142).</p></li>
+<li><p>A raw NPZ export after frames were removed saved the wrong timestamps and frame metadata; it now matches HDF5 (#142).</p></li>
+<li><p>OME-TIFF export no longer fails when frames have no timestamp, one-frame OME-TIFFs reload, and plain (non-OME)
+TIFF stacks can be processed after loading, with a warning that the pixel size was assumed to be 1 nm (#142).</p></li>
+<li><p>The bundled test file <code class="docutils literal notranslate"><span class="pre">jpk_sample</span> <span class="pre">_1.jpk</span></code> is renamed <code class="docutils literal notranslate"><span class="pre">jpk_sample_1.jpk</span></code>; the space made it load first (#142).</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">drop_frames</span></code> with a NumPy index array crashed</strong>, also in <code class="docutils literal notranslate"><span class="pre">ProcessingPipeline</span></code>, with <code class="docutils literal notranslate"><span class="pre">The</span> <span class="pre">truth</span> <span class="pre">value</span> <span class="pre">of</span> <span class="pre">an</span> <span class="pre">array</span> <span class="pre">...</span> <span class="pre">is</span> <span class="pre">ambiguous</span></code>; indices from <code class="docutils literal notranslate"><span class="pre">np.where</span></code> now work (#144).</p></li>
+<li><p><strong>NumPy numbers are accepted by <code class="docutils literal notranslate"><span class="pre">AFMImageStack</span></code></strong> and stored as Python numbers: <code class="docutils literal notranslate"><span class="pre">np.float32</span></code> pixel sizes were
+rejected, <code class="docutils literal notranslate"><span class="pre">stack[np.int64(0)]</span></code> raised <code class="docutils literal notranslate"><span class="pre">TypeError</span></code>, and a <code class="docutils literal notranslate"><span class="pre">np.float32</span></code> timestamp was silently replaced by <code class="docutils literal notranslate"><span class="pre">None</span></code>.
+Other NumPy values in <code class="docutils literal notranslate"><span class="pre">frame_metadata</span></code> are converted too, so the metadata can always be saved as JSON. Pixel sizes
+that are <code class="docutils literal notranslate"><span class="pre">True</span></code>, NaN or infinite, previously accepted, are now rejected (#144).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">save_npz_bundle</span></code> accepts the output path as a string, like <code class="docutils literal notranslate"><span class="pre">save_h5_bundle</span></code>; it raised <code class="docutils literal notranslate"><span class="pre">AttributeError:</span> <span class="pre">'str'</span> <span class="pre">object</span> <span class="pre">has</span> <span class="pre">no</span> <span class="pre">attribute</span> <span class="pre">'with_suffix'</span></code> (#144).</p></li>
+</ul>
+</section>
+<section id="deprecated">
+<h4>Deprecated<a class="headerlink" href="#deprecated" title="Link to this heading">¶</a></h4>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">AFMImageStack.apply</span></code></strong> does not record provenance; it gives a <code class="docutils literal notranslate"><span class="pre">FutureWarning</span></code> and will be removed in 0.6.0. Use
+<code class="docutils literal notranslate"><span class="pre">ProcessingPipeline</span></code>, for example <code class="docutils literal notranslate"><span class="pre">ProcessingPipeline(stack).add_filter(&quot;remove_plane&quot;).run()</span></code> (#144).</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">AFMImageStack.export_analysis_log</span></code></strong> has never worked; it gives a <code class="docutils literal notranslate"><span class="pre">FutureWarning</span></code> and will be removed in 0.6.0.
+Use <code class="docutils literal notranslate"><span class="pre">AnalysisPipeline.run(stack,</span> <span class="pre">log_to=path)</span></code>, or <code class="docutils literal notranslate"><span class="pre">export_analysis_to_json(path,</span> <span class="pre">record)</span></code> (#144).</p></li>
+</ul>
+</section>
+<section id="changed">
+<h4>Changed<a class="headerlink" href="#changed" title="Link to this heading">¶</a></h4>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">CONTRIBUTING.md</span></code> explains when to bump a filter’s or analysis module’s version, including when a helper it calls
+changes, and shared helpers list the components that use them.</p></li>
+<li><p>Renamed <code class="docutils literal notranslate"><span class="pre">playnano.utils.time_utils.normalize_timestamps</span></code> to <code class="docutils literal notranslate"><span class="pre">normalise_timestamps</span></code>.</p></li>
+<li><p>The GUI screenshot in the README and documentation is updated.</p></li>
+</ul>
+</section>
+</section>
+<section id="id2">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.4">0.5.4</a> - 2026-11-27<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
 <p>This release fixes <code class="docutils literal notranslate"><span class="pre">.aris</span></code> heights (loaded in metres instead of nm) and <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> folder orientation (frames were upside
 down), both of which change results, and stops <code class="docutils literal notranslate"><span class="pre">.npz</span></code> bundles from running code when opened. It also makes several
 command-line errors clearer, and the API reference has been reviewed against the code.</p>
@@ -541,8 +610,8 @@ rebuild arrays of text, and a file containing anything else is refused with an e
 files from other people.</p></li>
 </ul>
 </section>
-<section id="fixed">
-<h4>Fixed<a class="headerlink" href="#fixed" title="Link to this heading">¶</a></h4>
+<section id="id3">
+<h4>Fixed<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">.aris</span></code> heights are now loaded in nm, not metres (changes results).</strong> <code class="docutils literal notranslate"><span class="pre">load_aris</span></code> returned the values as stored,
 so ARIS stacks were 1e9 times too small compared with the other readers, and thresholds, colour scales, scale
@@ -629,8 +698,8 @@ parameters now appear in the reference, and the window’s controls, keys and de
 described. With this, the whole documentation builds with <code class="docutils literal notranslate"><span class="pre">sphinx-build</span> <span class="pre">-n</span></code> without warnings (#30).</p></li>
 </ul>
 </section>
-<section id="changed">
-<h4>Changed<a class="headerlink" href="#changed" title="Link to this heading">¶</a></h4>
+<section id="id4">
+<h4>Changed<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Tests use a real ARIS file: 2 frames of a DNA origami recording (G. Heath, Zenodo 10670413, CC BY 4.0), 356 KB.
 Its citation and changes are in <code class="docutils literal notranslate"><span class="pre">tests/resources/README.md</span></code>.</p></li>
@@ -650,12 +719,12 @@ after 30 seconds instead of waiting indefinitely, and two <code class="docutils 
 </ul>
 </section>
 </section>
-<section id="id2">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.3">0.5.3</a> - 2026-11-20<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
+<section id="id5">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.3">0.5.3</a> - 2026-11-20<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h3>
 <p>This release fixes <code class="docutils literal notranslate"><span class="pre">polynomial_flatten</span></code> at high orders and on data with NaN pixels, CLI parameter parsing, wizard
 <code class="docutils literal notranslate"><span class="pre">save</span></code>, and <code class="docutils literal notranslate"><span class="pre">playnano</span> <span class="pre">analyze</span></code> output names and exit codes. It also corrects the documentation examples.</p>
-<section id="id3">
-<h4>Fixed<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h4>
+<section id="id6">
+<h4>Fixed<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Publishing a release removed the <code class="docutils literal notranslate"><span class="pre">main</span></code> documentation from the website, so the docs home page gave a 404 until
 the <code class="docutils literal notranslate"><span class="pre">main</span></code> docs were rebuilt by hand. Every docs build now includes <code class="docutils literal notranslate"><span class="pre">main</span></code>, deploys no longer overlap, and the
@@ -703,8 +772,8 @@ links to <code class="docutils literal notranslate"><span class="pre">COPYING</s
 sidebar, so it could not be reached at normal zoom. It is now at the top of the sidebar (#107).</p></li>
 </ul>
 </section>
-<section id="id4">
-<h4>Changed<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h4>
+<section id="id7">
+<h4>Changed<a class="headerlink" href="#id7" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>The plane and polynomial filters no longer use scikit-learn, so importing the processing filters is faster (#105).</p></li>
 <li><p>The conda environment file is renamed from <code class="docutils literal notranslate"><span class="pre">enviroment.yaml</span></code> to <code class="docutils literal notranslate"><span class="pre">environment.yaml</span></code>, the name the installation guide
@@ -716,12 +785,12 @@ unused <code class="docutils literal notranslate"><span class="pre">count_nonzer
 </ul>
 </section>
 </section>
-<section id="id5">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.2">0.5.2</a> - 2026-11-18<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h3>
+<section id="id8">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.2">0.5.2</a> - 2026-11-18<a class="headerlink" href="#id8" title="Link to this heading">¶</a></h3>
 <p>This release restores loading of <code class="docutils literal notranslate"><span class="pre">.asd</span></code> files and <code class="docutils literal notranslate"><span class="pre">.jpk</span></code>/<code class="docutils literal notranslate"><span class="pre">.spm</span></code> folders with AFMReader 0.0.8 and fixes silent errors in
 frame alignment and analysis export. <code class="docutils literal notranslate"><span class="pre">playnano</span> <span class="pre">analyze</span></code> now writes to <code class="docutils literal notranslate"><span class="pre">./output</span></code> by default and <code class="docutils literal notranslate"><span class="pre">playnano</span> <span class="pre">gui</span></code> is removed.</p>
-<section id="id6">
-<h4>Changed<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h4>
+<section id="id9">
+<h4>Changed<a class="headerlink" href="#id9" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">playnano</span> <span class="pre">analyze</span></code> and the wizard’s analysis export now write to <code class="docutils literal notranslate"><span class="pre">./output</span></code> when no <code class="docutils literal notranslate"><span class="pre">--output-folder</span></code> is given, as
 the help text already said. Previously they wrote to the current folder (#84).</p></li>
@@ -738,8 +807,8 @@ wizard can handle the error (#84).</p></li>
 functions and modules that do not exist (#84).</p></li>
 </ul>
 </section>
-<section id="id7">
-<h4>Fixed<a class="headerlink" href="#id7" title="Link to this heading">¶</a></h4>
+<section id="id10">
+<h4>Fixed<a class="headerlink" href="#id10" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">CITATION.cff</span></code> failed schema validation, so Zenodo could not archive the v0.5.1 release (“Citation metadata load
 failed”). The licence is now the SPDX identifier <code class="docutils literal notranslate"><span class="pre">GPL-3.0-or-later</span></code> (was <code class="docutils literal notranslate"><span class="pre">GPLv3+</span></code>), the preferred citation type is
@@ -791,8 +860,8 @@ release cannot break loading without warning (#96).</p></li>
 </ul>
 </section>
 </section>
-<section id="id8">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.1">0.5.1</a> - 2026-11-13<a class="headerlink" href="#id8" title="Link to this heading">¶</a></h3>
+<section id="id11">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.1">0.5.1</a> - 2026-11-13<a class="headerlink" href="#id11" title="Link to this heading">¶</a></h3>
 <section id="added">
 <h4>Added<a class="headerlink" href="#added" title="Link to this heading">¶</a></h4>
 <ul class="simple">
@@ -801,8 +870,8 @@ release cannot break loading without warning (#96).</p></li>
 taskbar identity so the playNano icon is shown instead of Python’s.</p></li>
 </ul>
 </section>
-<section id="id9">
-<h4>Changed<a class="headerlink" href="#id9" title="Link to this heading">¶</a></h4>
+<section id="id12">
+<h4>Changed<a class="headerlink" href="#id12" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Depend on <code class="docutils literal notranslate"><span class="pre">PySide6-Essentials</span></code> instead of <code class="docutils literal notranslate"><span class="pre">PySide6</span></code>. playNano only uses the core Qt modules (QtCore, QtGui,
 QtWidgets), and the full <code class="docutils literal notranslate"><span class="pre">PySide6</span></code> package now also pulls in Qt Addons, WebEngine and Pdf: about 83 MB to
@@ -812,8 +881,8 @@ download instead of about 260 MB on Windows. Existing installs with the full <co
 install Qt from pip.</p></li>
 </ul>
 </section>
-<section id="id10">
-<h4>Fixed<a class="headerlink" href="#id10" title="Link to this heading">¶</a></h4>
+<section id="id13">
+<h4>Fixed<a class="headerlink" href="#id13" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">playnano.gui.window</span></code> failed with <code class="docutils literal notranslate"><span class="pre">ImportError:</span> <span class="pre">Failed</span> <span class="pre">to</span> <span class="pre">import</span> <span class="pre">any</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">following</span> <span class="pre">Qt</span> <span class="pre">binding</span> <span class="pre">modules:</span> <span class="pre">PyQt5,</span> <span class="pre">PySide2</span></code> if it was imported before PySide6 (e.g. from a notebook or script). The GUI’s matplotlib canvas now uses the
 binding-neutral <code class="docutils literal notranslate"><span class="pre">backend_qtagg</span></code> instead of the Qt5-only <code class="docutils literal notranslate"><span class="pre">backend_qt5agg</span></code>.</p></li>
@@ -827,10 +896,10 @@ binding-neutral <code class="docutils literal notranslate"><span class="pre">bac
 </ul>
 </section>
 </section>
-<section id="id11">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.0">0.5.0</a> - 2026-10-19<a class="headerlink" href="#id11" title="Link to this heading">¶</a></h3>
-<section id="id12">
-<h4>Added<a class="headerlink" href="#id12" title="Link to this heading">¶</a></h4>
+<section id="id14">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.5.0">0.5.0</a> - 2026-10-19<a class="headerlink" href="#id14" title="Link to this heading">¶</a></h3>
+<section id="id15">
+<h4>Added<a class="headerlink" href="#id15" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">drop_final_frames()</span></code> function added to <code class="docutils literal notranslate"><span class="pre">stack_edit</span></code> module, this is a helper function that generates a list for <code class="docutils literal notranslate"><span class="pre">drop_frames</span></code>
 similarly to the other functions in the module.</p></li>
@@ -879,8 +948,8 @@ reader.</p></li>
 regressions early. Missing keys are still tolerated for loader round-trips.</p></li>
 </ul>
 </section>
-<section id="id13">
-<h4>Changed<a class="headerlink" href="#id13" title="Link to this heading">¶</a></h4>
+<section id="id16">
+<h4>Changed<a class="headerlink" href="#id16" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Reader docstrings expanded to document per-frame populated fields, whole-video
 acquisition fields, timing sources and fallbacks.</p></li>
@@ -889,8 +958,8 @@ acquisition fields, timing sources and fallbacks.</p></li>
 to <code class="docutils literal notranslate"><span class="pre">dev</span></code> extras (used by the OME-TIFF units test).</p></li>
 </ul>
 </section>
-<section id="id14">
-<h4>Fixed<a class="headerlink" href="#id14" title="Link to this heading">¶</a></h4>
+<section id="id17">
+<h4>Fixed<a class="headerlink" href="#id17" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Bidirectional (interlaced) <code class="docutils literal notranslate"><span class="pre">.jpk</span></code> folder and <code class="docutils literal notranslate"><span class="pre">.h5-jpk</span></code> scans were timed as
 unidirectional, so timestamps drifted from real acquisition time. Real
@@ -910,15 +979,15 @@ Corrected to <code class="docutils literal notranslate"><span class="pre">self.p
 (and so passed against the bug) were updated to populate real provenance.</p></li>
 </ul>
 </section>
-<section id="id15">
-<h4>Removed<a class="headerlink" href="#id15" title="Link to this heading">¶</a></h4>
+<section id="id18">
+<h4>Removed<a class="headerlink" href="#id18" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">pad_to_square</span></code> utility removed from <code class="docutils literal notranslate"><span class="pre">playnano.utils.io_utils</span></code>, no remaining
 callers. Related test in <code class="docutils literal notranslate"><span class="pre">tests/test_utils.py</span></code> removed.</p></li>
 </ul>
 </section>
-<section id="id16">
-<h4>Documentation<a class="headerlink" href="#id16" title="Link to this heading">¶</a></h4>
+<section id="id19">
+<h4>Documentation<a class="headerlink" href="#id19" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Loading and metadata section added to <code class="docutils literal notranslate"><span class="pre">introduction.rst</span></code> describing the
 unified per-frame schema and the <code class="docutils literal notranslate"><span class="pre">stack.acquisition</span></code> slot.</p></li>
@@ -929,8 +998,8 @@ unified per-frame schema and the <code class="docutils literal notranslate"><spa
 </section>
 <section id="post1-2026-05-12">
 <h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.4.0.post1">0.4.0.post1</a> - 2026-05-12<a class="headerlink" href="#post1-2026-05-12" title="Link to this heading">¶</a></h3>
-<section id="id17">
-<h4>Documentation<a class="headerlink" href="#id17" title="Link to this heading">¶</a></h4>
+<section id="id20">
+<h4>Documentation<a class="headerlink" href="#id20" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Fixed font asset paths in README (<code class="docutils literal notranslate"><span class="pre">src/playnano/fonts/</span></code> → <code class="docutils literal notranslate"><span class="pre">src/playnano/resources/fonts/</span></code>).</p></li>
 <li><p>Corrected BibTeX citation key year (2025 → 2026).</p></li>
@@ -947,10 +1016,10 @@ unified per-frame schema and the <code class="docutils literal notranslate"><spa
 <h4>No code changes<a class="headerlink" href="#no-code-changes" title="Link to this heading">¶</a></h4>
 </section>
 </section>
-<section id="id18">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.4.0">0.4.0</a> - 2026-05-11<a class="headerlink" href="#id18" title="Link to this heading">¶</a></h3>
-<section id="id19">
-<h4>Added<a class="headerlink" href="#id19" title="Link to this heading">¶</a></h4>
+<section id="id21">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.4.0">0.4.0</a> - 2026-05-11<a class="headerlink" href="#id21" title="Link to this heading">¶</a></h3>
+<section id="id22">
+<h4>Added<a class="headerlink" href="#id22" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Official support for Python 3.13</p></li>
 <li><p>Compatibility with NumPy 2.x (including NumPy 2.0+)</p></li>
@@ -1096,8 +1165,8 @@ of argparse wiring and command dispatch.</p></li>
 </section>
 </section>
 <hr class="docutils" />
-<section id="id20">
-<h4>Changed<a class="headerlink" href="#id20" title="Link to this heading">¶</a></h4>
+<section id="id23">
+<h4>Changed<a class="headerlink" href="#id23" title="Link to this heading">¶</a></h4>
 <section id="pixel-size-handling">
 <h5>Pixel-size handling<a class="headerlink" href="#pixel-size-handling" title="Link to this heading">¶</a></h5>
 <ul class="simple">
@@ -1159,8 +1228,8 @@ version alignment and formatting fixes.</p></li>
 </section>
 </section>
 <hr class="docutils" />
-<section id="id21">
-<h4>Fixed<a class="headerlink" href="#id21" title="Link to this heading">¶</a></h4>
+<section id="id24">
+<h4>Fixed<a class="headerlink" href="#id24" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Fixed loader errors relating to missing file extensions and no-suffix inputs.</p></li>
 <li><p>Connected FPS calculation based on <code class="docutils literal notranslate"><span class="pre">line_rate</span></code> to GUI playback logic.</p></li>
@@ -1183,18 +1252,18 @@ incomplete in some loaders, notably <code class="docutils literal notranslate"><
 </ul>
 </section>
 </section>
-<section id="id22">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.3.1">0.3.1</a> - 2026-03-12<a class="headerlink" href="#id22" title="Link to this heading">¶</a></h3>
-<section id="id23">
-<h4>Fixed<a class="headerlink" href="#id23" title="Link to this heading">¶</a></h4>
+<section id="id25">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.3.1">0.3.1</a> - 2026-03-12<a class="headerlink" href="#id25" title="Link to this heading">¶</a></h3>
+<section id="id26">
+<h4>Fixed<a class="headerlink" href="#id26" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Resolved incorrect mask output in video processing pipeline.
 Video filter functions that return (array, metadata) were previously interpreted as (array, mask),
 causing metadata to be mis‑assigned as a mask and leading to failures in pipelines using mask‑aware steps.</p></li>
 </ul>
 </section>
-<section id="id24">
-<h4>Changed<a class="headerlink" href="#id24" title="Link to this heading">¶</a></h4>
+<section id="id27">
+<h4>Changed<a class="headerlink" href="#id27" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Updated <code class="docutils literal notranslate"><span class="pre">ProcessingPipeline._handle_video_filter_step()</span></code> to accept mask as an explicit optional parameter,
 ensuring its correct propagation through <code class="docutils literal notranslate"><span class="pre">run()</span></code> / <code class="docutils literal notranslate"><span class="pre">_run_single_step()</span></code> without overloading metadata as mask data.</p></li>
@@ -1215,10 +1284,10 @@ each function role‑specific.</p></li>
 </ul>
 </section>
 </section>
-<section id="id25">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.3.0">0.3.0</a> - 2026-03-06<a class="headerlink" href="#id25" title="Link to this heading">¶</a></h3>
-<section id="id26">
-<h4>Added<a class="headerlink" href="#id26" title="Link to this heading">¶</a></h4>
+<section id="id28">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.3.0">0.3.0</a> - 2026-03-06<a class="headerlink" href="#id28" title="Link to this heading">¶</a></h3>
+<section id="id29">
+<h4>Added<a class="headerlink" href="#id29" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong>Processing Plugins</strong></p>
 <ul>
@@ -1258,8 +1327,8 @@ type hint and docstring requirements, branching workflow, and guidance on contri
 analysis modules and processing plugins.</p></li>
 </ul>
 </section>
-<section id="id27">
-<h4>Changed<a class="headerlink" href="#id27" title="Link to this heading">¶</a></h4>
+<section id="id30">
+<h4>Changed<a class="headerlink" href="#id30" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong>Breaking: Particle Tracking output</strong></p>
 <ul>
@@ -1301,16 +1370,16 @@ conflict (to be revisited in a future release).</p></li>
 </li>
 </ul>
 </section>
-<section id="id28">
-<h4>Fixed<a class="headerlink" href="#id28" title="Link to this heading">¶</a></h4>
+<section id="id31">
+<h4>Fixed<a class="headerlink" href="#id31" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Numerous typos corrected across docstrings, inline comments, docs, and tests.</p></li>
 <li><p>CLI <code class="docutils literal notranslate"><span class="pre">SKIP_PARAM_NAMES</span></code> expanded to avoid exposing internal array parameter names
 (<code class="docutils literal notranslate"><span class="pre">imarray</span></code>, <code class="docutils literal notranslate"><span class="pre">array</span></code>, <code class="docutils literal notranslate"><span class="pre">frame</span></code>, <code class="docutils literal notranslate"><span class="pre">video</span></code>) in the interactive wizard.</p></li>
 </ul>
 </section>
-<section id="id29">
-<h4>Documentation<a class="headerlink" href="#id29" title="Link to this heading">¶</a></h4>
+<section id="id32">
+<h4>Documentation<a class="headerlink" href="#id32" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>API reference restructured with captioned sections: Core, Analysis, Analysis Modules,
 Processing, IO, CLI, GUI.</p></li>
@@ -1323,10 +1392,10 @@ point and link to the plugins repository.</p></li>
 </ul>
 </section>
 </section>
-<section id="id30">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.2.2">0.2.2</a><a class="headerlink" href="#id30" title="Link to this heading">¶</a></h3>
-<section id="id31">
-<h4>Fixed<a class="headerlink" href="#id31" title="Link to this heading">¶</a></h4>
+<section id="id33">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.2.2">0.2.2</a><a class="headerlink" href="#id33" title="Link to this heading">¶</a></h3>
+<section id="id34">
+<h4>Fixed<a class="headerlink" href="#id34" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Resolved a bug where the <code class="docutils literal notranslate"><span class="pre">clear</span></code> processing step unintentionally replaced <code class="docutils literal notranslate"><span class="pre">stack.data</span></code>
 with an invalid or uninitialised array, causing corrupted or excessively large
@@ -1338,8 +1407,8 @@ returned by regionprops were interpreted as (row, col) but incorrectly assigned 
 Improved robustness of GIF frame generation when AFM data contains missing or extreme Z-values.</p></li>
 </ul>
 </section>
-<section id="id32">
-<h4>Changed<a class="headerlink" href="#id32" title="Link to this heading">¶</a></h4>
+<section id="id35">
+<h4>Changed<a class="headerlink" href="#id35" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Normalization step now uses np.nan_to_num and np.clip to ensure all values are within the valid
 range before casting.</p></li>
@@ -1351,8 +1420,8 @@ range before casting.</p></li>
 </li>
 </ul>
 </section>
-<section id="id33">
-<h4>Added<a class="headerlink" href="#id33" title="Link to this heading">¶</a></h4>
+<section id="id36">
+<h4>Added<a class="headerlink" href="#id36" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Safe normalization logic for GIF export in create_gif_with_scale_and_timestamp to handle NaN, inf,
 and out-of-range values before casting to np.uint8.</p></li>
@@ -1367,10 +1436,10 @@ and out-of-range values before casting to np.uint8.</p></li>
 </ul>
 </section>
 </section>
-<section id="id34">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.2.1">0.2.1</a><a class="headerlink" href="#id34" title="Link to this heading">¶</a></h3>
-<section id="id35">
-<h4>Changed<a class="headerlink" href="#id35" title="Link to this heading">¶</a></h4>
+<section id="id37">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.2.1">0.2.1</a><a class="headerlink" href="#id37" title="Link to this heading">¶</a></h3>
+<section id="id38">
+<h4>Changed<a class="headerlink" href="#id38" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>Package renames to all lowercase <code class="docutils literal notranslate"><span class="pre">playnano</span></code> to follow PEP8 and prevent cross-platform
 issues with case-sensitivity.</p></li>
@@ -1385,11 +1454,11 @@ to playnano.*.</p></li>
 </ul>
 </section>
 </section>
-<section id="id36">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.2.0">0.2.0</a><a class="headerlink" href="#id36" title="Link to this heading">¶</a></h3>
+<section id="id39">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.2.0">0.2.0</a><a class="headerlink" href="#id39" title="Link to this heading">¶</a></h3>
 <p>This release introduces video processing, stack editing, multi-version documentation, and major CLI enhancements.</p>
-<section id="id37">
-<h4>Added<a class="headerlink" href="#id37" title="Link to this heading">¶</a></h4>
+<section id="id40">
+<h4>Added<a class="headerlink" href="#id40" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong>Documentation</strong></p>
 <ul>
@@ -1433,8 +1502,8 @@ original metadata.</p></li>
 </li>
 </ul>
 </section>
-<section id="id38">
-<h4>Changed<a class="headerlink" href="#id38" title="Link to this heading">¶</a></h4>
+<section id="id41">
+<h4>Changed<a class="headerlink" href="#id41" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong>Documentation</strong></p>
 <ul>
@@ -1482,8 +1551,8 @@ can be accessed wherever jupyter is launched from.</p></li>
 </li>
 </ul>
 </section>
-<section id="id39">
-<h4>Fixed<a class="headerlink" href="#id39" title="Link to this heading">¶</a></h4>
+<section id="id42">
+<h4>Fixed<a class="headerlink" href="#id42" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong>Documentation</strong></p>
 <ul>
@@ -1496,8 +1565,8 @@ can be accessed wherever jupyter is launched from.</p></li>
 </section>
 <section id="post1-2025-10-14">
 <h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.1.0.post1">0.1.0.post1</a> - 2025-10-14<a class="headerlink" href="#post1-2025-10-14" title="Link to this heading">¶</a></h3>
-<section id="id40">
-<h4>Changed<a class="headerlink" href="#id40" title="Link to this heading">¶</a></h4>
+<section id="id43">
+<h4>Changed<a class="headerlink" href="#id43" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p><strong>GitHub</strong></p>
 <ul>
@@ -1515,10 +1584,10 @@ can be accessed wherever jupyter is launched from.</p></li>
 </ul>
 </section>
 </section>
-<section id="id41">
-<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.1.0">0.1.0</a> - 2025-09-17<a class="headerlink" href="#id41" title="Link to this heading">¶</a></h3>
-<section id="id42">
-<h4>Added<a class="headerlink" href="#id42" title="Link to this heading">¶</a></h4>
+<section id="id44">
+<h3><a class="reference external" href="https://github.com/derollins/playNano/releases/tag/v0.1.0">0.1.0</a> - 2025-09-17<a class="headerlink" href="#id44" title="Link to this heading">¶</a></h3>
+<section id="id45">
+<h4>Added<a class="headerlink" href="#id45" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>First public release 🎉</p></li>
 <li><p><strong>AFM data loading &amp; playback</strong></p>
@@ -1581,14 +1650,14 @@ for quick sharing and presentation.</p></li>
 </li>
 </ul>
 </section>
-<section id="id43">
-<h4>Changed<a class="headerlink" href="#id43" title="Link to this heading">¶</a></h4>
+<section id="id46">
+<h4>Changed<a class="headerlink" href="#id46" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>N/A (initial public release).</p></li>
 </ul>
 </section>
-<section id="id44">
-<h4>Fixed<a class="headerlink" href="#id44" title="Link to this heading">¶</a></h4>
+<section id="id47">
+<h4>Fixed<a class="headerlink" href="#id47" title="Link to this heading">¶</a></h4>
 <ul class="simple">
 <li><p>N/A (initial public release).</p></li>
 </ul>
@@ -1655,45 +1724,51 @@ for quick sharing and presentation.</p></li>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#changelog">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a></li>
-<li><a class="reference internal" href="#id1">0.5.4 - 2026-11-27</a><ul>
-<li><a class="reference internal" href="#security">Security</a></li>
+<li><a class="reference internal" href="#id1">0.5.5 - 2026-12-02</a><ul>
 <li><a class="reference internal" href="#fixed">Fixed</a></li>
+<li><a class="reference internal" href="#deprecated">Deprecated</a></li>
 <li><a class="reference internal" href="#changed">Changed</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id2">0.5.3 - 2026-11-20</a><ul>
+<li><a class="reference internal" href="#id2">0.5.4 - 2026-11-27</a><ul>
+<li><a class="reference internal" href="#security">Security</a></li>
 <li><a class="reference internal" href="#id3">Fixed</a></li>
 <li><a class="reference internal" href="#id4">Changed</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id5">0.5.2 - 2026-11-18</a><ul>
-<li><a class="reference internal" href="#id6">Changed</a></li>
-<li><a class="reference internal" href="#removed">Removed</a></li>
-<li><a class="reference internal" href="#id7">Fixed</a></li>
+<li><a class="reference internal" href="#id5">0.5.3 - 2026-11-20</a><ul>
+<li><a class="reference internal" href="#id6">Fixed</a></li>
+<li><a class="reference internal" href="#id7">Changed</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id8">0.5.1 - 2026-11-13</a><ul>
-<li><a class="reference internal" href="#added">Added</a></li>
+<li><a class="reference internal" href="#id8">0.5.2 - 2026-11-18</a><ul>
 <li><a class="reference internal" href="#id9">Changed</a></li>
+<li><a class="reference internal" href="#removed">Removed</a></li>
 <li><a class="reference internal" href="#id10">Fixed</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#id11">0.5.1 - 2026-11-13</a><ul>
+<li><a class="reference internal" href="#added">Added</a></li>
+<li><a class="reference internal" href="#id12">Changed</a></li>
+<li><a class="reference internal" href="#id13">Fixed</a></li>
 <li><a class="reference internal" href="#documentation">Documentation</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id11">0.5.0 - 2026-10-19</a><ul>
-<li><a class="reference internal" href="#id12">Added</a></li>
-<li><a class="reference internal" href="#id13">Changed</a></li>
-<li><a class="reference internal" href="#id14">Fixed</a></li>
-<li><a class="reference internal" href="#id15">Removed</a></li>
-<li><a class="reference internal" href="#id16">Documentation</a></li>
+<li><a class="reference internal" href="#id14">0.5.0 - 2026-10-19</a><ul>
+<li><a class="reference internal" href="#id15">Added</a></li>
+<li><a class="reference internal" href="#id16">Changed</a></li>
+<li><a class="reference internal" href="#id17">Fixed</a></li>
+<li><a class="reference internal" href="#id18">Removed</a></li>
+<li><a class="reference internal" href="#id19">Documentation</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#post1-2026-05-12">0.4.0.post1 - 2026-05-12</a><ul>
-<li><a class="reference internal" href="#id17">Documentation</a></li>
+<li><a class="reference internal" href="#id20">Documentation</a></li>
 <li><a class="reference internal" href="#no-code-changes">No code changes</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id18">0.4.0 - 2026-05-11</a><ul>
-<li><a class="reference internal" href="#id19">Added</a><ul>
+<li><a class="reference internal" href="#id21">0.4.0 - 2026-05-11</a><ul>
+<li><a class="reference internal" href="#id22">Added</a><ul>
 <li><a class="reference internal" href="#processing-filters">Processing filters</a></li>
 <li><a class="reference internal" href="#file-readers">File readers</a></li>
 <li><a class="reference internal" href="#visual-exports">Visual exports</a></li>
@@ -1703,7 +1778,7 @@ for quick sharing and presentation.</p></li>
 <li><a class="reference internal" href="#documentation-and-tests">Documentation and tests</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id20">Changed</a><ul>
+<li><a class="reference internal" href="#id23">Changed</a><ul>
 <li><a class="reference internal" href="#pixel-size-handling">Pixel-size handling</a></li>
 <li><a class="reference internal" href="#visualisation-rendering">Visualisation rendering</a></li>
 <li><a class="reference internal" href="#gui">GUI</a></li>
@@ -1712,45 +1787,45 @@ for quick sharing and presentation.</p></li>
 <li><a class="reference internal" href="#tests">Tests</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id21">Fixed</a></li>
+<li><a class="reference internal" href="#id24">Fixed</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id22">0.3.1 - 2026-03-12</a><ul>
-<li><a class="reference internal" href="#id23">Fixed</a></li>
-<li><a class="reference internal" href="#id24">Changed</a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#id25">0.3.0 - 2026-03-06</a><ul>
-<li><a class="reference internal" href="#id26">Added</a></li>
+<li><a class="reference internal" href="#id25">0.3.1 - 2026-03-12</a><ul>
+<li><a class="reference internal" href="#id26">Fixed</a></li>
 <li><a class="reference internal" href="#id27">Changed</a></li>
-<li><a class="reference internal" href="#id28">Fixed</a></li>
-<li><a class="reference internal" href="#id29">Documentation</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id30">0.2.2</a><ul>
+<li><a class="reference internal" href="#id28">0.3.0 - 2026-03-06</a><ul>
+<li><a class="reference internal" href="#id29">Added</a></li>
+<li><a class="reference internal" href="#id30">Changed</a></li>
 <li><a class="reference internal" href="#id31">Fixed</a></li>
-<li><a class="reference internal" href="#id32">Changed</a></li>
-<li><a class="reference internal" href="#id33">Added</a></li>
+<li><a class="reference internal" href="#id32">Documentation</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id34">0.2.1</a><ul>
+<li><a class="reference internal" href="#id33">0.2.2</a><ul>
+<li><a class="reference internal" href="#id34">Fixed</a></li>
 <li><a class="reference internal" href="#id35">Changed</a></li>
+<li><a class="reference internal" href="#id36">Added</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id36">0.2.0</a><ul>
-<li><a class="reference internal" href="#id37">Added</a></li>
+<li><a class="reference internal" href="#id37">0.2.1</a><ul>
 <li><a class="reference internal" href="#id38">Changed</a></li>
-<li><a class="reference internal" href="#id39">Fixed</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#id39">0.2.0</a><ul>
+<li><a class="reference internal" href="#id40">Added</a></li>
+<li><a class="reference internal" href="#id41">Changed</a></li>
+<li><a class="reference internal" href="#id42">Fixed</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#post1-2025-10-14">0.1.0.post1 - 2025-10-14</a><ul>
-<li><a class="reference internal" href="#id40">Changed</a></li>
+<li><a class="reference internal" href="#id43">Changed</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id41">0.1.0 - 2025-09-17</a><ul>
-<li><a class="reference internal" href="#id42">Added</a></li>
-<li><a class="reference internal" href="#id43">Changed</a></li>
-<li><a class="reference internal" href="#id44">Fixed</a></li>
+<li><a class="reference internal" href="#id44">0.1.0 - 2025-09-17</a><ul>
+<li><a class="reference internal" href="#id45">Added</a></li>
+<li><a class="reference internal" href="#id46">Changed</a></li>
+<li><a class="reference internal" href="#id47">Fixed</a></li>
 </ul>
 </li>
 </ul>

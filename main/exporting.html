@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -817,6 +818,17 @@ drawn onto each frame if enabled in the GUI.</p></li>
 <p>HDF5, NPZ, and OME-TIFF exports are designed for data archiving, round-trip
 reconstruction, and interoperability with external analysis tools. These formats
 do not include visual annotations but carry structured data, masks, and provenance.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Image data is saved as float32. Filters work in float64, so a reloaded
+bundle can differ from the in-memory result by about 1 part in 10<sup>7</sup>
+(about 1e-7 nm for heights of a few nm). Results computed from a reloaded
+bundle are reproducible from that bundle, but may differ from the original
+session in the last digits.</p>
+</div>
+<p>With <code class="docutils literal notranslate"><span class="pre">raw=True</span></code> (Python only), all three formats save the
+unprocessed frames with the frame metadata and timestamps from before any frames
+were removed.</p>
 <section id="ome-tiff-export">
 <span id="export-ome-tiff"></span><h3>OME-TIFF Export<a class="headerlink" href="#ome-tiff-export" title="Link to this heading">¶</a></h3>
 <p><strong>Format:</strong> <code class="docutils literal notranslate"><span class="pre">.ome.tif</span></code> (single multi-frame image stack)</p>
