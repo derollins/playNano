@@ -9,6 +9,7 @@ frame of a stack. Masked versions of the flattening filters are in
 """
 
 import logging
+import warnings
 
 import numpy as np
 from scipy import ndimage
@@ -61,9 +62,15 @@ def _fit_polynomial_surface(
     1e18), and the solver silently drops terms, so high orders on large frames
     fitted badly. Pixels that are NaN or infinite are left out of the fit, so
     their value in the output of the calling filter stays NaN or infinite.
+
+    Used by ``remove_plane``, ``polynomial_flatten``, ``remove_plane_masked``
+    and ``polynomial_flatten_masked``: a change that alters this function's
+    results must also bump each of their versions (see ``CONTRIBUTING.md``).
     """
     z = np.asarray(data, dtype=np.float64)
+    # Only use finite pixels
     use = np.isfinite(z)
+
     if fit_mask is not None:
         use &= fit_mask
 
@@ -93,7 +100,7 @@ def _fit_polynomial_surface(
     return surface
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def row_median_align(data: np.ndarray) -> np.ndarray:
     """
     Subtract the median of each row from that row to remove horizontal banding.
@@ -107,13 +114,21 @@ def row_median_align(data: np.ndarray) -> np.ndarray:
     -------
     numpy.ndarray
         Row-aligned image, as float64.
+
+    Notes
+    -----
+    Each median is taken over the row's finite pixels, so NaN padding from
+    alignment does not affect it; NaN and infinite pixels stay NaN or infinite,
+    and a row with no finite pixels is left unchanged. Version 0.1.1 adds this;
+    before, one NaN pixel made its whole row NaN.
     """
-    aligned = data.astype(np.float64).copy()
-    # Compute median for each row
-    medians = np.median(aligned, axis=1)
-    # Subtract median from each row
-    aligned = aligned - medians[:, np.newaxis]
-    return aligned
+    img = data.astype(np.float64)
+    with warnings.catch_warnings():
+        # A row with no finite pixels gives NaN and an "All-NaN slice" warning;
+        # such rows are left unchanged (median 0).
+        warnings.simplefilter("ignore", RuntimeWarning)
+        medians = np.nanmedian(np.where(np.isfinite(img), img, np.nan), axis=1)
+    return img - np.nan_to_num(medians, nan=0.0)[:, np.newaxis]
 
 
 @versioned_filter("0.1.1")
@@ -193,7 +208,7 @@ def polynomial_flatten(data: np.ndarray, order: int = 2) -> np.ndarray:
     return z - _fit_polynomial_surface(z, order)
 
 
-@versioned_filter("0.2.0")
+@versioned_filter("0.2.1")
 def zero_mean(data: np.ndarray) -> np.ndarray:
     """
     Subtract the mean height of the image so it is centred on zero.
@@ -212,14 +227,23 @@ def zero_mean(data: np.ndarray) -> np.ndarray:
     --------
     playnano.processing.masked_filters.zero_mean_masked :
         The same, with the mean taken over background pixels only.
+
+    Notes
+    -----
+    The mean is taken over finite pixels, so NaN padding from alignment does
+    not affect it; NaN and infinite pixels stay NaN or infinite. Version 0.2.1
+    adds this; before, one NaN pixel made the whole frame NaN.
     """
-    img = data.astype(np.float64).copy()
-    mean_val = np.mean(img)
+    img = data.astype(np.float64)
+    finite = img[np.isfinite(img)]
+    if finite.size == 0:
+        return img
+    mean_val = finite.mean()
     logger.debug(f"Mean value calculated: {mean_val}. Subtracting.")
     return img - mean_val
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def zero_median(data: np.ndarray) -> np.ndarray:
     """
     Subtract the median height of the image so it is centred on zero.
@@ -238,13 +262,21 @@ def zero_median(data: np.ndarray) -> np.ndarray:
     --------
     playnano.processing.masked_filters.zero_median_masked :
         The same, with the median taken over background pixels only.
+
+    Notes
+    -----
+    The median is taken over finite pixels, so NaN padding from alignment does
+    not affect it; NaN and infinite pixels stay NaN or infinite. Version 0.1.1
+    adds this; before, one NaN pixel made the whole frame NaN.
     """
-    img = data.astype(np.float64).copy()
-    median_val = np.median(img)
-    return img - median_val
+    img = data.astype(np.float64)
+    finite = img[np.isfinite(img)]
+    if finite.size == 0:
+        return img
+    return img - np.median(finite)
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def gaussian_filter(data: np.ndarray, sigma: float = 1.0) -> np.ndarray:
     """
     Smooth the image with a Gaussian filter to reduce high-frequency noise.
@@ -264,8 +296,49 @@ def gaussian_filter(data: np.ndarray, sigma: float = 1.0) -> np.ndarray:
     See Also
     --------
     scipy.ndimage.gaussian_filter : The function used.
+
+    Notes
+    -----
+    NaN and infinite pixels stay NaN or infinite, and do not spread:
+
+    - If they form bands around a fully finite rectangle, as NaN padding from
+      alignment does, the rectangle is smoothed on its own, so the result is
+      the same as smoothing the frame cropped to that rectangle.
+    - Otherwise each finite pixel is smoothed using only its finite neighbours
+      (normalised convolution: the image, with those pixels set to 0, and a map
+      of the finite pixels are both smoothed, and the first is divided by the
+      second).
+
+    Images without NaN or infinite pixels give the same result as before.
+    Version 0.1.1 adds this; before, NaN spread by about ``4 * sigma`` pixels.
     """
-    return ndimage.gaussian_filter(data, sigma=sigma)
+    valid = np.isfinite(data)
+    # All valid pixels case
+    if valid.all():
+        return ndimage.gaussian_filter(data, sigma=sigma)
+    # No valid pixels case
+    if not valid.any():
+        return data.copy()
+
+    # Smallest rectangle (bounding box) that contains every valid pixel (the data)
+    rows = np.flatnonzero(valid.any(axis=1))
+    cols = np.flatnonzero(valid.any(axis=0))
+    box = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+
+    # If the valid pixels form a rectangle, smooth only that rectangle
+    if valid[box].all():
+        out = data.copy()
+        out[box] = ndimage.gaussian_filter(data[box], sigma=sigma)
+        return out
+
+    # Otherwise there are NaN pixels inside the box (e.g. isolated NaN pixels):
+    # smooth with normalised convolution, which averages only finite neighbours.
+    z = np.asarray(data, dtype=np.float64)
+    smoothed = ndimage.gaussian_filter(np.where(valid, z, 0.0), sigma=sigma)
+    weight = ndimage.gaussian_filter(valid.astype(np.float64), sigma=sigma)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = np.where(valid, smoothed / weight, z)
+    return out.astype(data.dtype, copy=False)
 
 
 @versioned_filter("0.1.0")

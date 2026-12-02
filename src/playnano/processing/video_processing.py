@@ -565,6 +565,11 @@ def _normalize_pad(pad):
       - int: uniform pad on all sides
       - tuple/list of length 2: (vertical, horizontal)
       - tuple/list of length 4: (top, bottom, left, right)
+
+    Used by ``intersection_crop`` and ``crop_square``, and through them
+    ``align_frames`` and ``rolling_frame_align``: a change that alters this
+    function's results must also bump each of their versions (see
+    ``CONTRIBUTING.md``).
     """
     if isinstance(pad, (int, np.integer)):
         return (pad, pad, pad, pad)
@@ -607,6 +612,12 @@ def _prepare_correlation_frames(
     ------
     ValueError
         If a frame has no finite pixels.
+
+    Notes
+    -----
+    Used by ``align_frames`` and ``rolling_frame_align``: a change that alters this
+    function's results must also bump both of their versions (see
+    ``CONTRIBUTING.md``).
     """
     valid = np.isfinite(stack)
     all_valid = valid.all(axis=(1, 2))
@@ -644,6 +655,12 @@ def _crop_border_mask(border_mask: np.ndarray, crop_meta: dict) -> np.ndarray:
         Mask with the same height and width as the cropped stack. Area added by
         padding beyond the canvas is False. If nothing was cropped, the mask is
         returned unchanged.
+
+    Notes
+    -----
+    Used by ``align_frames`` and ``rolling_frame_align``: a change that alters this
+    function's results must also bump both of their versions (see
+    ``CONTRIBUTING.md``).
     """
     bounds = crop_meta.get("requested_bounds")
     if bounds is None:
@@ -658,6 +675,11 @@ def _crop_with_pad(stack, y0, y1, x0, x1, pad_value=np.nan):
     Crop stack[:, y0:y1, x0:x1] even if y0<0 or x1>W etc., padding with pad_value.
 
     y0, y1, x0, x1 are *exclusive-end* bounds in original coordinates.
+
+    Used by ``intersection_crop`` and ``crop_square``, and through them
+    ``align_frames`` and ``rolling_frame_align``: a change that alters this
+    function's results must also bump each of their versions (see
+    ``CONTRIBUTING.md``).
     """
     n, H, W = stack.shape
     # Compute required padding
@@ -735,6 +757,12 @@ def intersection_crop(
     ------
     ValueError
         If ``pad`` is not an int or a tuple of 2 or 4 ints.
+
+    Notes
+    -----
+    Also called by ``align_frames`` and ``rolling_frame_align``, so a change that
+    alters this function's results must also bump their versions (see
+    ``CONTRIBUTING.md``).
     """
     valid_mask = np.all(np.isfinite(stack), axis=0)
     rows = np.any(valid_mask, axis=1)
@@ -826,6 +854,12 @@ def crop_square(
     ------
     ValueError
         If ``pad`` is not an int or a tuple of 2 or 4 ints.
+
+    Notes
+    -----
+    Also called by ``align_frames`` and ``rolling_frame_align``, so a change that
+    alters this function's results must also bump their versions (see
+    ``CONTRIBUTING.md``).
     """
     H, W = stack.shape[1:]
     # Compute finite-pixel intersection mask (across frames)
@@ -898,7 +932,7 @@ def crop_square(
 
 
 @param_conditions(value=lambda p: p.get("mode") == "constant")
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def replace_nan(
     stack: np.ndarray,
     mode: Literal["zero", "mean", "median", "global_mean", "constant"] = "zero",
@@ -913,7 +947,7 @@ def replace_nan(
     Parameters
     ----------
     stack : numpy.ndarray
-        3D image stack of shape (n_frames, height, width).
+        3D image stack of shape (n_frames, height, width), or one 2D frame.
     mode : {"zero", "mean", "median", "global_mean", "constant"}, optional
         What to replace NaN with. Default is ``"zero"``.
 
@@ -939,7 +973,15 @@ def replace_nan(
     ValueError
         If ``mode`` is not recognised, or ``mode="constant"`` and ``value`` is
         None.
+
+    Notes
+    -----
+    Version 0.1.1 treats a 2D input as one frame; before, ``"mean"`` and
+    ``"median"`` used the mean or median of each row.
     """
+    if stack.ndim == 2:
+        filled, meta = replace_nan(stack[np.newaxis], mode=mode, value=value)
+        return filled[0], meta
     filled = stack.copy()
     nan_count = np.isnan(filled).sum()
     if mode == "zero":
