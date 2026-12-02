@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import warnings
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from playnano.processing import (
     video_processing,
 )
 from playnano.utils.io_utils import FRAME_METADATA_KEYS
-from playnano.utils.time_utils import normalize_timestamps
+from playnano.utils.time_utils import normalise_timestamps
 
 # Built-in filters and mask dictionaries
 FILTER_MAP = filters.register_filters()
@@ -53,7 +54,8 @@ class AFMImageStack:
         without copying.
     pixel_size_nm : int or float
         Pixel size in nm, used when a frame has no ``frame_pixel_size_nm``. Must
-        be a positive Python ``int`` or ``float``: NumPy numbers are rejected.
+        be a positive, finite number; NumPy numbers are accepted. Stored as a
+        Python ``float``.
     channel : str
         Channel name, for example ``"height_trace"``.
     file_path : str or pathlib.Path
@@ -63,8 +65,10 @@ class AFMImageStack:
         One dict per frame, with keys from ``FRAME_METADATA_KEYS`` in
         :mod:`playnano.utils.io_utils`; other keys give a warning. A shorter
         list is padded with empty dicts. Timestamps are converted with
-        :func:`playnano.utils.time_utils.normalize_timestamps`, and a frame
-        without one gets ``"timestamp": None``. Default is None (no metadata).
+        :func:`playnano.utils.time_utils.normalise_timestamps`, and a frame
+        without one gets ``"timestamp": None``. NumPy numbers in the dicts are
+        stored as Python numbers, so the metadata can be saved as JSON.
+        Default is None (no metadata).
 
     Attributes
     ----------
@@ -139,14 +143,17 @@ class AFMImageStack:
             raise ValueError(
                 f"`data` must be a 3D array (n_frames, height, width); got shape {data.shape}"  # noqa
             )
-        # Validate pixel_size_nm
-        if not isinstance(pixel_size_nm, (int, float)) or pixel_size_nm <= 0:
+        # Validate pixel_size_nm: any real number (NumPy too), but not bool
+        is_number = isinstance(
+            pixel_size_nm, (int, float, np.integer, np.floating)
+        ) and not isinstance(pixel_size_nm, (bool, np.bool_))
+        if not is_number or not np.isfinite(pixel_size_nm) or pixel_size_nm <= 0:
             raise ValueError(
                 f"`pixel_size_nm` must be a positive number; got {pixel_size_nm!r}"
             )
 
         self.data = data
-        self.pixel_size_nm = pixel_size_nm
+        self.pixel_size_nm = float(pixel_size_nm)
         self.channel = channel
         self.file_path = file_path
 
@@ -162,8 +169,20 @@ class AFMImageStack:
                 f"Metadata length ({len(frame_metadata)}) does not match number of frames ({n})."  # noqa: E501
             )
 
-        # Normalize all timestamps
-        self.frame_metadata = normalize_timestamps(frame_metadata)
+        # Normalise timestamps first: each frame's "timestamp" becomes seconds
+        # (float) or None.
+        normalised = normalise_timestamps(frame_metadata)
+
+        # Then store any NumPy numbers as Python numbers, so the metadata can be
+        # saved as JSON.
+        self.frame_metadata = []
+        for md in normalised:  # one dict per frame
+            clean = {}
+            for key, value in md.items():
+                if isinstance(value, np.generic):  # any NumPy number, e.g. np.float32
+                    value = value.item()  # -> plain Python float, int or bool
+                clean[key] = value
+            self.frame_metadata.append(clean)
 
         # Check only known keys are present in frame_metadata
         _known = set(FRAME_METADATA_KEYS)
@@ -537,13 +556,12 @@ class AFMImageStack:
         if "frame_metadata_before_edit" not in self.state_backups:
             self.state_backups["frame_metadata_before_edit"] = list(self.frame_metadata)
 
-        # Update frame metadata by removing corresponding entries
-        dropped_indices = kwargs.get("indices_to_drop", [])
-        if dropped_indices:
+        # Update frame metadata by removing corresponding entries. The indices
+        # may be a list or a NumPy array, so test the length, not truthiness.
+        dropped = {int(i) for i in np.ravel(kwargs.get("indices_to_drop", []))}
+        if len(dropped) > 0:
             self.frame_metadata = [
-                meta
-                for i, meta in enumerate(self.frame_metadata)
-                if i not in dropped_indices
+                meta for i, meta in enumerate(self.frame_metadata) if i not in dropped
             ]
 
         # Optional: sanity check
@@ -603,7 +621,7 @@ class AFMImageStack:
         from playnano.io.loader import load_afm_stack
 
         afm = load_afm_stack(path, channel)
-        afm.frame_metadata = normalize_timestamps(afm.frame_metadata)
+        afm.frame_metadata = normalise_timestamps(afm.frame_metadata)
         afm.provenance.setdefault("processing", {"steps": [], "keys_by_name": {}})
 
         return afm
@@ -710,7 +728,7 @@ class AFMImageStack:
         Parameters
         ----------
         idx : int or slice
-            A Python ``int`` gives that frame; NumPy integers are not accepted. A
+            An integer (Python or NumPy) gives that frame. A
             slice gives a new stack with those frames and their metadata, the same
             pixel size, channel and file path, and no processed data, masks,
             results or provenance. Its data is a view of this stack's data.
@@ -723,12 +741,12 @@ class AFMImageStack:
         Raises
         ------
         TypeError
-            If ``idx`` is neither an ``int`` nor a slice.
+            If ``idx`` is neither an integer nor a slice.
         IndexError
-            If an ``int`` index is out of range.
+            If an integer index is out of range.
         """
-        if isinstance(idx, int):
-            return self.data[idx]
+        if isinstance(idx, (int, np.integer)):
+            return self.data[int(idx)]
         if isinstance(idx, slice):
             sub_data = self.data[idx]
             sub_meta = self.frame_metadata[idx]
@@ -781,11 +799,17 @@ class AFMImageStack:
         """
         Save the analysis results as a JSON file. Currently always raises an error.
 
+        .. deprecated:: 0.5.5
+            ``export_analysis_log`` has never worked and will be removed in
+            0.6.0. Save the log while the analysis runs with
+            ``AnalysisPipeline().run(stack, log_to="log.json")`` (arrays
+            summarised), or write every value with
+            ``export_analysis_to_json("results.json", record)``, where
+            ``record`` is what :meth:`~playnano.analysis.pipeline.AnalysisPipeline.run`
+            returns (see :func:`playnano.analysis.export.export_analysis_to_json`).
+
         It looks for results in an ``analysis_results`` attribute, which nothing in
         playNano sets, so it raises ``ValueError`` even after an analysis has run.
-        To save results, pass the record returned by
-        :meth:`playnano.analysis.pipeline.AnalysisPipeline.run` to
-        :func:`playnano.analysis.export.export_analysis_to_json`.
 
         Parameters
         ----------
@@ -797,6 +821,14 @@ class AFMImageStack:
         ValueError
             If the stack has no ``analysis_results`` attribute, or it is empty.
         """
+        warnings.warn(
+            "AFMImageStack.export_analysis_log has never worked and will be removed "
+            "in 0.6.0; use AnalysisPipeline.run(stack, log_to=path), or "
+            "playnano.analysis.export.export_analysis_to_json(path, record) with the "
+            "record that run() returns.",
+            FutureWarning,
+            stacklevel=2,
+        )
         from playnano.analysis.utils.common import NumpyEncoder
 
         if not hasattr(self, "analysis_results") or not self.analysis_results:
@@ -814,9 +846,15 @@ class AFMImageStack:
         """
         Apply processing steps by name, without recording provenance.
 
-        A quick way to process a stack interactively. For processing you can
-        repeat and report, use
-        :class:`playnano.processing.pipeline.ProcessingPipeline`.
+        .. deprecated:: 0.5.5
+            ``apply`` does not record provenance and will be removed in 0.6.0.
+            Use :class:`playnano.processing.pipeline.ProcessingPipeline`, which
+            records every step, for example
+            ``ProcessingPipeline(stack).add_filter("remove_plane").run()``
+            (see Examples). Two differences: the pipeline takes keyword
+            arguments per step (``apply`` passed the same ones to every step),
+            and mask steps are added with ``add_mask``, filters with
+            ``add_filter``.
 
         Each name is looked up in this order:
 
@@ -864,11 +902,19 @@ class AFMImageStack:
         >>> from playnano.afm_stack import AFMImageStack
         >>> yy, xx = np.mgrid[0:32, 0:32]
         >>> data = np.stack([0.1 * xx + 0.05 * yy] * 2).astype(float)
+        >>> from playnano.processing.pipeline import ProcessingPipeline
         >>> stack = AFMImageStack(data, 1.0, "height_trace", "demo.h5-jpk")
-        >>> out = stack.apply(["remove_plane"])
-        >>> sorted(stack.processed), bool(np.allclose(out, 0))
-        (['raw', 'remove_plane'], True)
+        >>> out = ProcessingPipeline(stack).add_filter("remove_plane").run()
+        >>> bool(np.allclose(out, 0)), len(stack.provenance["processing"]["steps"])
+        (True, 1)
         """
+        warnings.warn(
+            "AFMImageStack.apply does not record provenance and will be removed "
+            "in 0.6.0; use playnano.processing.pipeline.ProcessingPipeline, for "
+            'example ProcessingPipeline(stack).add_filter("remove_plane").run().',
+            FutureWarning,
+            stacklevel=2,
+        )
         # 1) Snapshot raw data once
         if "raw" not in self.processed:
             self.processed["raw"] = self.data.copy()

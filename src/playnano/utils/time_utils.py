@@ -20,17 +20,16 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 
-def normalize_timestamps(metadata_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def normalise_timestamps(metadata_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     Convert each frame's ``"timestamp"`` to seconds as a float, or None.
 
-    - Python ``int`` and ``float``: converted to ``float`` (``bool`` counts
-      as ``int``).
+    - Python and NumPy integers and floats (such as ``numpy.float32``):
+      converted to Python ``float`` (``bool`` counts as ``int``).
     - :class:`datetime.datetime`: seconds since 1970 (Unix time).
     - ISO 8601 strings: parsed, then seconds since 1970. Times without a time
       zone are read as local time.
-    - Anything else, including NumPy numbers such as ``numpy.int64``, a
-      missing key and strings that cannot be parsed: None.
+    - Anything else, a missing key and strings that cannot be parsed: None.
 
     Parameters
     ----------
@@ -44,11 +43,12 @@ def normalize_timestamps(metadata_list: list[dict[str, Any]]) -> list[dict[str, 
 
     Examples
     --------
-    >>> from playnano.utils.time_utils import normalize_timestamps
-    >>> normalize_timestamps([{"timestamp": 1}, {}, {"timestamp": "bad"}])
-    [{'timestamp': 1.0}, {'timestamp': None}, {'timestamp': None}]
+    >>> from playnano.utils.time_utils import normalise_timestamps
+    >>> import numpy as np
+    >>> normalise_timestamps([{"timestamp": 1}, {"timestamp": np.float32(0.5)}, {}])
+    [{'timestamp': 1.0}, {'timestamp': 0.5}, {'timestamp': None}]
     """
-    normalized: list[dict[str, Any]] = []
+    normalised: list[dict[str, Any]] = []
     for md in metadata_list:
         new_md = dict(md)  # shallow copy so we don't mutate the original
         t = new_md.get("timestamp", None)
@@ -67,15 +67,15 @@ def normalize_timestamps(metadata_list: list[dict[str, Any]]) -> list[dict[str, 
         elif isinstance(t, datetime):
             new_md["timestamp"] = t.timestamp()
 
-        elif isinstance(t, (int, float)):
+        elif isinstance(t, (int, float, np.integer, np.floating)):
             new_md["timestamp"] = float(t)
 
         else:
             new_md["timestamp"] = None
 
-        normalized.append(new_md)
+        normalised.append(new_md)
 
-    return normalized
+    return normalised
 
 
 def draw_scale_and_timestamp(

@@ -739,12 +739,13 @@ def test_mask_morphological_does_not_erode_the_edges():
 def test_integer_stack_filters_are_not_truncated():
     """Per-frame filters on an int32 stack return float results, not truncated ones."""
     from playnano.afm_stack import AFMImageStack
+    from playnano.processing.pipeline import ProcessingPipeline
 
     frames = np.array([[[1, 4], [7, 2]]] * 3, dtype=np.int32)
     stack = AFMImageStack(
         data=frames, pixel_size_nm=1.0, channel="height", file_path="int.npz"
     )
-    stack.apply(["zero_mean"])
+    ProcessingPipeline(stack).add_filter("zero_mean").run()
     assert np.issubdtype(stack.data.dtype, np.floating)
     np.testing.assert_allclose(stack.data[0], [[-2.5, 0.5], [3.5, -1.5]])
 
