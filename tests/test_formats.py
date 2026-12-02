@@ -1620,7 +1620,7 @@ def test_process_load_error_keeps_the_reason(resource_path):
         process_stack(resource_path / "sample_0.h5-jpk", "not_a_channel", [])
 
 
-# --- Frame order in folder formats (#142) ---
+# --- Frame order in folder formats ---
 
 
 def _copy_frames(src_folder, dest, names):

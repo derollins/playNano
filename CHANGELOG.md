@@ -42,11 +42,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OME-TIFF export no longer fails when frames have no timestamp, one-frame OME-TIFFs reload, and plain (non-OME)
   TIFF stacks can be processed after loading, with a warning that the pixel size was assumed to be 1 nm (#142).
 - The bundled test file `jpk_sample _1.jpk` is renamed `jpk_sample_1.jpk`; the space made it load first (#142).
+- **`drop_frames` with a NumPy index array crashed**, also in `ProcessingPipeline`, with `The truth value of an
+  array ... is ambiguous`; indices from `np.where` now work (#144).
+- **NumPy numbers are accepted by `AFMImageStack`** and stored as Python numbers: `np.float32` pixel sizes were
+  rejected, `stack[np.int64(0)]` raised `TypeError`, and a `np.float32` timestamp was silently replaced by `None`.
+  Other NumPy values in `frame_metadata` are converted too, so the metadata can always be saved as JSON. Pixel sizes
+  that are `True`, NaN or infinite, previously accepted, are now rejected (#144).
+- `save_npz_bundle` accepts the output path as a string, like `save_h5_bundle`; it raised `AttributeError: 'str'
+  object has no attribute 'with_suffix'` (#144).
+
+### Deprecated
+
+- **`AFMImageStack.apply`** does not record provenance; it gives a `FutureWarning` and will be removed in 0.6.0. Use
+  `ProcessingPipeline`, for example `ProcessingPipeline(stack).add_filter("remove_plane").run()` (#144).
+- **`AFMImageStack.export_analysis_log`** has never worked; it gives a `FutureWarning` and will be removed in 0.6.0.
+  Use `AnalysisPipeline.run(stack, log_to=path)`, or `export_analysis_to_json(path, record)` (#144).
 
 ### Changed
 
 - `CONTRIBUTING.md` explains when to bump a filter's or analysis module's version, including when a helper it calls
   changes, and shared helpers list the components that use them.
+- Renamed `playnano.utils.time_utils.noramlize_timestamp` to `normalise_timestamps`.
 
 ## [0.5.4] - 2026-11-27
 
