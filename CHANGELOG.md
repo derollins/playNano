@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `zero_mean` and `zero_median` now centre finite pixels without propagating
+  NaN padding across the frame or changing nonfinite pixels (#139).
+
 ## [0.5.4] - 2026-11-27
 
 This release fixes `.aris` heights (loaded in metres instead of nm) and `.jpk` folder orientation (frames were upside

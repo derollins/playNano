@@ -193,10 +193,10 @@ def polynomial_flatten(data: np.ndarray, order: int = 2) -> np.ndarray:
     return z - _fit_polynomial_surface(z, order)
 
 
-@versioned_filter("0.2.0")
+@versioned_filter("0.3.0")
 def zero_mean(data: np.ndarray) -> np.ndarray:
     """
-    Subtract the mean height of the image so it is centred on zero.
+    Subtract the mean height of the finite pixels to centre them on zero.
 
     Parameters
     ----------
@@ -206,23 +206,26 @@ def zero_mean(data: np.ndarray) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        Zero-mean image, as float64.
+        Zero-mean image, as float64. Nonfinite pixels are unchanged.
 
     See Also
     --------
     playnano.processing.masked_filters.zero_mean_masked :
         The same, with the mean taken over background pixels only.
     """
-    img = data.astype(np.float64).copy()
-    mean_val = np.mean(img)
-    logger.debug(f"Mean value calculated: {mean_val}. Subtracting.")
-    return img - mean_val
+    img = data.astype(np.float64)
+    finite = np.isfinite(img)
+    if finite.any():
+        mean_val = np.mean(img[finite])
+        logger.debug(f"Mean value calculated: {mean_val}. Subtracting.")
+        img[finite] -= mean_val
+    return img
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.2.0")
 def zero_median(data: np.ndarray) -> np.ndarray:
     """
-    Subtract the median height of the image so it is centred on zero.
+    Subtract the median height of the finite pixels to centre them on zero.
 
     Parameters
     ----------
@@ -232,16 +235,18 @@ def zero_median(data: np.ndarray) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        Zero-median image, as float64.
+        Zero-median image, as float64. Nonfinite pixels are unchanged.
 
     See Also
     --------
     playnano.processing.masked_filters.zero_median_masked :
         The same, with the median taken over background pixels only.
     """
-    img = data.astype(np.float64).copy()
-    median_val = np.median(img)
-    return img - median_val
+    img = data.astype(np.float64)
+    finite = np.isfinite(img)
+    if finite.any():
+        img[finite] -= np.median(img[finite])
+    return img
 
 
 @versioned_filter("0.1.0")

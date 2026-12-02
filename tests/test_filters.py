@@ -1,6 +1,7 @@
 """Tests for filters and masking functions in playnano.processing."""
 
 import logging
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -623,3 +624,32 @@ def test_flatten_filter_versions():
     assert remove_plane_masked.__version__ == "0.1.1"
     assert filters.polynomial_flatten.__version__ == "0.2.0"
     assert polynomial_flatten_masked.__version__ == "0.2.0"
+
+
+@pytest.mark.parametrize(
+    ("center", "offset"),
+    [(filters.zero_mean, 17.0 / 3), (filters.zero_median, 5.0)],
+)
+def test_centering_ignores_nonfinite_pixels(
+    center: Callable[[np.ndarray], np.ndarray], offset: float
+) -> None:
+    """Use finite observations without changing padding or the input frame."""
+    data = np.array([[1.0, np.nan, np.inf], [5.0, 11.0, -np.inf]])
+    original = data.copy()
+    result = center(data)
+    expected = data.copy()
+    expected[np.isfinite(data)] -= offset
+    np.testing.assert_allclose(result, expected)
+    np.testing.assert_array_equal(data, original)
+
+
+@pytest.mark.parametrize("center", [filters.zero_mean, filters.zero_median])
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_centering_leaves_nonfinite_only_frame_unchanged(
+    center: Callable[[np.ndarray], np.ndarray],
+) -> None:
+    """An empty finite sample has no offset and emits no reduction warning."""
+    data = np.array([[np.nan, np.inf, -np.inf]])
+    result = center(data)
+    np.testing.assert_array_equal(result, data)
+    assert not np.shares_memory(result, data)
