@@ -1,13 +1,15 @@
 """
 Load a folder of Bruker NanoScope ``.spm`` files, one per frame, as an AFMImageStack.
 
-Files are read with AFMReader, which returns heights in nm. Frames are taken in
-file-name order.
+Files are read with AFMReader, which returns heights in nm. Frames are put in
+acquisition order (see :func:`load_spm_folder`).
 
 Timing: if every file's header has ``Relative frame time``, those times give
 ``timestamp`` (s from the first frame) and ``frame_duration_s`` (the time to
-the next frame), which include any pause between frames. If any file lacks it,
-the whole stack uses an even interval of lines / ``Scan Rate``.
+the next frame), which include any pause between frames. Otherwise, if every
+file's ``Date`` is different, ``timestamp`` is taken from ``Date`` (one-second
+precision) and ``frame_duration_s`` is lines / ``Scan Rate``. Otherwise the
+whole stack uses an even interval of lines / ``Scan Rate``.
 
 ``scan_direction`` is stored per frame, because NanoScope time series can
 alternate between up and down frames. ``start_epoch_ms`` comes from each
@@ -23,6 +25,7 @@ from AFMReader import spm
 
 from playnano.afm_stack import AFMImageStack
 from playnano.io.formats._afmreader import unpack_afmreader_result
+from playnano.io.formats._frame_order import natural_sort_key, order_frame_files
 from playnano.utils.io_utils import build_frame_metadata
 
 logger = logging.getLogger(__name__)
@@ -135,7 +138,7 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
     ----------
     folder_path : str or pathlib.Path
         Folder of frame files: ``.spm`` or numbered ``.001``, ``.002`` ...
-        files. Files are sorted by name.
+        files. See Notes for the frame order.
     channel : str
         Channel to load, for example ``"Height"``, ``"ZSensor"`` or
         ``"Height Sensor"``.
@@ -147,8 +150,9 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
         ``frame_metadata`` entry holds ``timestamp`` (s from the first frame),
         ``frame_pixel_size_nm``, ``line_rate``, ``frame_duration_s``,
         ``start_epoch_ms`` and ``scan_direction``. The last frame's
-        ``frame_duration_s`` is None when real frame times are used, because
-        there is no next frame to measure to.
+        ``frame_duration_s`` is None when ``Relative frame time`` is used,
+        because there is no next frame to measure to. See the module
+        description for where the times come from.
 
     Raises
     ------
@@ -160,6 +164,30 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
 
     Notes
     -----
+    NanoScope names each capture ``<name>.0_<capture number>.spm``, for
+    example ``sample_1.0_00004.spm``, ``sample_1.0_00005.spm``.
+    Older versions use a numbered extension instead, for example
+    ``sample_1.001``, ``sample_1.002``. Every matching file in the folder is
+    loaded as one stack, so the folder should hold a single series.
+
+    The files do not record a frame index, so frames are put in acquisition
+    order like this:
+
+    1. If every file has a recorded time and no two are equal, by time.
+    2. Otherwise by file name, with numbers compared as numbers
+       (``.0_00009.spm`` before ``.0_00010.spm`` and ``frame_2`` before
+       ``frame_10``). Gaps in the capture numbers are allowed.
+
+    A warning is logged when the time order differs from the name order.
+    ``stack.acquisition["frame_order"]`` records which rule was used
+    (``"acquisition_time"`` or ``"file_name"``) and
+    ``stack.acquisition["frame_order_source"]`` the time field, if any.
+    The time is ``Relative frame time`` if every file has it, otherwise
+    ``Date``, which has one-second precision, so frames recorded within the
+    same second fall back to name order. The capture numbers in the names are
+    assigned by NanoScope as files are saved, so name order normally matches
+    time order.
+
     ``Date`` is local time with one-second precision, but it is stored as if
     it were UTC, so ``start_epoch_ms`` can be off by the time zone offset. Use
     it for records, not to align recordings to better than a second.
@@ -170,17 +198,37 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
 
     # NanoScope writes .spm or numeric extensions like .001/.002/…
     spm_files = sorted(
-        f
-        for f in folder.iterdir()
-        if f.is_file()
-        and (
-            f.suffix.lower() == ".spm"
-            or (f.suffix[1:].isdigit() and len(f.suffix) == 4)
-        )
+        (
+            f
+            for f in folder.iterdir()
+            if f.is_file()
+            and (
+                f.suffix.lower() == ".spm"
+                or (f.suffix[1:].isdigit() and len(f.suffix) == 4)
+            )
+        ),
+        key=natural_sort_key,
     )
     if not spm_files:
         raise FileNotFoundError(f"No .spm files found in {folder}.")
     logger.info(f"Found {len(spm_files)} .spm files.")
+
+    # --- Per-file header fields for timing/direction, read ONCE ---
+    rel_ts, starts, motions = zip(
+        *[_read_spm_header_fields(fp) for fp in spm_files], strict=False
+    )
+
+    # --- Frame order: by recorded time if usable, else by name ---
+    if all(t is not None for t in rel_ts):
+        order, frame_order = order_frame_files(spm_files, rel_ts, "Relative frame time")
+        order_source = "Relative frame time" if frame_order != "file_name" else None
+    else:
+        order, frame_order = order_frame_files(spm_files, starts, "Date")
+        order_source = "Date" if frame_order != "file_name" else None
+    spm_files = [spm_files[i] for i in order]
+    rel_ts = tuple(rel_ts[i] for i in order)
+    starts = tuple(starts[i] for i in order)
+    motions = tuple(motions[i] for i in order)
 
     # --- Shape, dtype, and the fallback line rate from the first file ---
     first_img, first_pixel_size_nm, _ = unpack_afmreader_result(
@@ -204,11 +252,6 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
     # Synthetic per-frame interval, used only as the fallback below.
     frame_interval = lines_per_frame / line_rate
 
-    # --- Per-file header fields for timing/direction, read ONCE ---
-    rel_ts, starts, motions = zip(
-        *[_read_spm_header_fields(fp) for fp in spm_files], strict=False
-    )
-
     # Real per-frame timing when every file has 'Relative frame time'.
     # Otherwise fall back to the synth interval for the whole stack — mixing
     # real and synth values within one stack would silently produce a
@@ -222,10 +265,19 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
             durations = np.concatenate([diffs, [np.nan]])
         else:
             durations = np.array([np.nan])
+    elif order_source == "Date":
+        # Every file has a distinct Date (that is why frames were ordered by
+        # it), so it gives real gaps between captures, to the nearest second.
+        logger.warning(
+            "Some .spm files missing 'Relative frame time'; frame times taken "
+            "from 'Date' (one-second precision)."
+        )
+        timestamps = np.array([(dt - starts[0]).total_seconds() for dt in starts])
+        durations = np.full(num_frames, frame_interval)
     else:
         logger.warning(
-            "Some .spm files missing 'Relative frame time';"
-            " falling back to synth timing."
+            "Some .spm files missing 'Relative frame time' and 'Date' is missing "
+            "or repeated; frame times set from lines / 'Scan Rate'."
         )
         timestamps = np.arange(num_frames) * frame_interval
         durations = np.full(num_frames, frame_interval)
@@ -267,10 +319,13 @@ def load_spm_folder(folder_path: Path | str, channel: str) -> AFMImageStack:
         )
 
     logger.debug(f"Loaded {num_frames} frames with shape {image_stack.shape}.")
-    return AFMImageStack(
+    afm = AFMImageStack(
         data=image_stack,
         pixel_size_nm=first_pixel_size_nm,
         channel=channel,
         file_path=str(folder),
         frame_metadata=frame_metadata,
     )
+    afm.acquisition["frame_order"] = frame_order
+    afm.acquisition["frame_order_source"] = order_source
+    return afm

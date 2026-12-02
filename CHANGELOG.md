@@ -29,6 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Filter versions: `zero_mean` and `zero_mean_masked` 0.2.1; `zero_median`, `zero_median_masked`, `row_median_align`,
   `row_median_align_masked`, `gaussian_filter`, `mask_mean_offset`, `mask_adaptive` and `replace_nan` 0.1.1;
   `mask_morphological` 0.2.0.
+- **Folders of `.spm` or `.jpk` files load in acquisition order.** Files were sorted as text, so `frame_10` loaded
+  before `frame_2`, with no warning. Frames are now ordered by their recorded times (JPK `StartDate`; SPM
+  `Relative frame time`, or `Date` when all frames are in different seconds) when every file has a distinct time, and
+  otherwise by name with numbers compared as numbers. A warning is logged when the time and name orders differ, and
+  `stack.acquisition["frame_order"]` records which was used. Upper-case `.JPK` files are now found on Linux and
+  macOS (#142).
+- **`.spm` frame times use `Date` when `Relative frame time` is missing (changes results).** Times were evenly spaced
+  from the scan rate, hiding pauses between captures. When every file's `Date` is different, the times now come
+  from it, to the nearest second; otherwise the scan-rate spacing is kept (#142).
+- A raw NPZ export after frames were removed saved the wrong timestamps and frame metadata; it now matches HDF5 (#142).
+- OME-TIFF export no longer fails when frames have no timestamp, one-frame OME-TIFFs reload, and plain (non-OME)
+  TIFF stacks can be processed after loading, with a warning that the pixel size was assumed to be 1 nm (#142).
+- The bundled test file `jpk_sample _1.jpk` is renamed `jpk_sample_1.jpk`; the space made it load first (#142).
 
 ### Changed
 
