@@ -16,6 +16,7 @@ from AFMReader.jpk import load_jpk
 
 from playnano.afm_stack import AFMImageStack
 from playnano.io.formats._afmreader import unpack_afmreader_result
+from playnano.io.formats._frame_order import natural_sort_key, order_frame_files
 from playnano.utils.io_utils import build_frame_metadata
 
 logger = logging.getLogger(__name__)
@@ -197,7 +198,8 @@ def load_jpk_folder(
     Parameters
     ----------
     folder_path : str or pathlib.Path
-        Folder of ``.jpk`` files, one per frame. Files are sorted by name.
+        Folder of ``.jpk`` files, one per frame (the extension may be in any
+        case). See Notes for the frame order.
     channel : str
         Channel to load, for example ``"height_trace"``; the same names as
         AFMReader's ``load_jpk``.
@@ -223,17 +225,53 @@ def load_jpk_folder(
         If ``folder_path`` is not a folder, or the frames differ in shape.
     FileNotFoundError
         If the folder has no ``.jpk`` files.
+
+    Notes
+    -----
+    JPK saves a video as a folder named after the time recording started, for
+    example ``imaging-15.25.49.419``, holding one file per frame named after
+    the time that frame was saved, for example
+    ``save_AB1-2025.01.29-15.25.49.455.jpk``,
+    ``save_AB1-2025.01.29-15.25.53.740.jpk``. Every ``.jpk`` file in the
+    folder is loaded as one stack.
+
+    The files do not record a frame index, so frames are put in acquisition
+    order like this:
+
+    1. If every file has a recorded time and no two are equal, by time.
+    2. Otherwise by file name, with numbers compared as numbers
+       (``frame_2`` before ``frame_10``).
+
+    A warning is logged when the time order differs from the name order.
+    ``stack.acquisition["frame_order"]`` records which rule was used
+    (``"acquisition_time"`` or ``"file_name"``) and
+    ``stack.acquisition["frame_order_source"]`` the time field, if any.
+    The time is each file's ``StartDate`` tag (millisecond precision). For
+    folders named as above, name order and time order agree.
     """
     folder = Path(folder_path)
     if not folder.is_dir():
         raise ValueError(f"{folder} is not a directory.")
 
-    jpk_files = sorted(folder.glob("*.jpk"))
+    jpk_files = sorted(
+        (f for f in folder.iterdir() if f.is_file() and f.suffix.lower() == ".jpk"),
+        key=natural_sort_key,
+    )
 
     if not jpk_files:
         raise FileNotFoundError(f"No .jpk files found in {folder}.")
 
     logger.info(f"Found {len(jpk_files)} .jpk files.")
+
+    # Frame order: by StartDate if every file has a distinct one, else by name.
+    start_dates = []
+    for fp in jpk_files:
+        try:
+            start_dates.append(_frame_times(fp)[0])
+        except (KeyError, ValueError):
+            start_dates.append(None)
+    order, frame_order = order_frame_files(jpk_files, start_dates, "StartDate")
+    jpk_files = [jpk_files[i] for i in order]
 
     # Load first image to get shape, pixel size and scan rate
     first_img, first_pixel_size_nm, _ = unpack_afmreader_result(
@@ -298,4 +336,8 @@ def load_jpk_folder(
         frame_metadata=frame_metadata,
     )
     afm.acquisition["bidirectional"] = bool(bidirectional)
+    afm.acquisition["frame_order"] = frame_order
+    afm.acquisition["frame_order_source"] = (
+        "StartDate" if frame_order == "acquisition_time" else None
+    )
     return afm
