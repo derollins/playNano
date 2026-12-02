@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-02
+
+This release fixes filters that turned NaN-padded frames (from `align_frames`) entirely into NaN, integer stacks
+being truncated, `mask_morphological` eroding frame edges, and folders of `.spm` and `.jpk` files loading out of
+order; these change results. It also fixes several export and reload failures, accepts NumPy numbers throughout
+`AFMImageStack`, and deprecates `AFMImageStack.apply` and `export_analysis_log`.
+
 ### Fixed
 
 - **Filters after alignment no longer turn whole frames into NaN (changes results).** `align_frames` pads shifted
@@ -62,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CONTRIBUTING.md` explains when to bump a filter's or analysis module's version, including when a helper it calls
   changes, and shared helpers list the components that use them.
-- Renamed `playnano.utils.time_utils.noramlize_timestamp` to `normalise_timestamps`.
+- Renamed `playnano.utils.time_utils.normalize_timestamps` to `normalise_timestamps`.
+- The GUI screenshot in the README and documentation is updated.
 
 ## [0.5.4] - 2026-11-27
 
@@ -883,7 +891,7 @@ This release introduces video processing, stack editing, multi-version documenta
 
 - N/A (initial public release).
 
-[Unreleased]: https://github.com/derollins/playNano/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/derollins/playNano/compare/v0.5.5...HEAD
 [0.1.0]: https://github.com/derollins/playNano/releases/tag/v0.1.0
 [0.1.0.post1]: https://github.com/derollins/playNano/releases/tag/v0.1.0.post1
 [0.2.0]: https://github.com/derollins/playNano/releases/tag/v0.2.0
@@ -898,3 +906,4 @@ This release introduces video processing, stack editing, multi-version documenta
 [0.5.2]: https://github.com/derollins/playNano/releases/tag/v0.5.2
 [0.5.3]: https://github.com/derollins/playNano/releases/tag/v0.5.3
 [0.5.4]: https://github.com/derollins/playNano/releases/tag/v0.5.4
+[0.5.5]: https://github.com/derollins/playNano/releases/tag/v0.5.5

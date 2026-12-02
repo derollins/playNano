@@ -56,7 +56,7 @@ Example output:
 
 .. code-block:: text
 
-   playnano 0.5.4
+   playnano 0.5.5
 
 (The version shown is the one you have installed.)
 
