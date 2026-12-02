@@ -291,6 +291,8 @@ and AI use is disclosed in the pull request (see [AI Transparency](#ai-transpare
 - [ ] At least a one-line docstring is present on every function and method
 - [ ] Type hints are included on all new functions and methods
 - [ ] A changelog entry has been added (see below)
+- [ ] The version of each filter, mask or analysis module whose results change has been bumped,
+      including through helpers it calls (see [Filter and analysis module versions](#filter-and-analysis-module-versions))
 - [ ] AI tool usage is disclosed if applicable (see [AI Transparency](#ai-transparency))
 
 ---
@@ -311,12 +313,35 @@ with a migration guide.
 ## Versioning
 
 playNano uses **VCS-based versioning** — the package version is derived automatically from
-Git tags. **Do not manually edit version numbers** in any file. Releases are made by tagging
+Git tags. **Do not manually edit the package version** in any file. Releases are made by tagging
 `main` with a version string (e.g. `v0.3.0`) after merging from `dev`.
 
-Individual processing filters and analysis modules carry their own version numbers via the
-`@versioned_filter` decorator or the `version` class attribute. These should be updated when
-the behaviour of that specific component changes.
+### Filter and analysis module versions
+
+Individual processing filters, masks and analysis modules carry their own version numbers via the
+`@versioned_filter` decorator or the `version` class attribute. These versions are recorded in
+provenance, so the same version must give the same results for the same input. Bump a version
+whenever a change alters that component's results, including changes made outside it.
+
+An analysis module is versioned as a whole: its `version` covers all the code in its module file,
+including private helpers there, so bump it when any of that code changes its results. Filters and
+masks are versioned per function, so the rules below matter most for them, and for analysis
+modules only when they call code in other files:
+
+- **Helpers.** If you change a function that a versioned component calls, and the change alters
+  its results, bump the version of every component that uses it. Helpers shared by several
+  filters list their users in their docstrings ("Used by …"); keep that list up to date.
+- **Versioned functions that call others.** `align_frames` and `rolling_frame_align` call
+  `intersection_crop` and `crop_square`. When you bump a function that other versioned functions
+  call, bump those callers too ("Also called by …" in its docstring).
+- **Keep small helpers inside the function.** A few lines of shared code are better written out
+  in each versioned function than moved into a helper, so the function's version covers all the
+  code that decides its results. Share code only when copies would be long or likely to drift
+  apart, and then add the "Used by …" note.
+
+Use a patch bump (0.1.0 → 0.1.1) when results change only for unusual input, such as NaN pixels,
+and a minor bump (0.1.0 → 0.2.0) when results change for typical input. Note the change and the
+version in the component's docstring (`Notes`) and in the changelog.
 
 ---
 

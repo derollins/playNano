@@ -375,8 +375,11 @@ class AFMImageStack:
             New 3D array of same shape as arr. If filtering fails on a frame,
             original frame is kept (and a warning/error is logged).
         """
-        n_frames, H, W = arr.shape
-        new_arr = np.zeros_like(arr)
+        n_frames, _, _ = arr.shape
+        # Filters return float; an integer or bool output array would truncate
+        # their results.
+        out_dtype = arr.dtype if np.issubdtype(arr.dtype, np.floating) else np.float64
+        new_arr = np.zeros(arr.shape, dtype=out_dtype)
 
         if mask is not None and step_name in MASK_FILTERS_MAP:
             logger.debug(f"Mask present and masked {step_name} filter selected.")

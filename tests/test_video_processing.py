@@ -587,3 +587,16 @@ def test_all_nan_frame_raises(drifting_stack, align):
     stack[2] = np.nan
     with pytest.raises(ValueError, match="Frame 2 has no finite pixels"):
         align(stack)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"), [("mean", 12.8), ("median", 10.0), ("zero", 0.0)]
+)
+def test_replace_nan_2d_frame_uses_whole_frame(mode, expected):
+    """A 2D input is one frame: mean and median use all its pixels (#139)."""
+    frame = np.array([[1.0, np.nan, 3.0], [10.0, 20.0, 30.0]])
+    filled, meta = replace_nan(frame, mode=mode)
+    assert filled.shape == frame.shape
+    assert filled[0, 1] == pytest.approx(expected)
+    assert meta["nans_filled"] == 1
+    assert replace_nan.__version__ == "0.1.1"

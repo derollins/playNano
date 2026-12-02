@@ -61,7 +61,7 @@ def mask_below_threshold(data: np.ndarray, threshold: float = 0.0) -> np.ndarray
     return (data < threshold) & np.isfinite(data)
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def mask_mean_offset(data: np.ndarray, factor: float = 1.0) -> np.ndarray:
     """
     Mask pixels more than ``factor`` standard deviations above the mean.
@@ -78,11 +78,23 @@ def mask_mean_offset(data: np.ndarray, factor: float = 1.0) -> np.ndarray:
     -------
     numpy.ndarray
         Boolean mask, True where ``data - mean(data) > factor * std(data)``.
+        NaN and infinite pixels are False.
+
+    Notes
+    -----
+    The mean and standard deviation are taken over finite pixels. Version
+    0.1.1 adds this; before, one NaN pixel gave an empty mask.
     """
-    return (data - np.mean(data)) > factor * np.std(data)
+    finite = np.isfinite(data)
+    if not finite.any():
+        return np.zeros(data.shape, dtype=bool)
+    values = data[finite]
+    with np.errstate(invalid="ignore"):
+        above = (data - values.mean()) > factor * values.std()
+    return above & finite
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.2.0")
 def mask_morphological(
     data: np.ndarray, threshold: float = 0.0, structure_size: int = 3
 ) -> np.ndarray:
@@ -106,18 +118,32 @@ def mask_morphological(
     Returns
     -------
     numpy.ndarray
-        Boolean mask after closing.
+        Boolean mask after closing. NaN and infinite pixels are False.
 
     See Also
     --------
     scipy.ndimage.binary_closing : The closing operation used.
+
+    Notes
+    -----
+    The image edges are extended before closing and trimmed afterwards, so
+    features touching the edge are not eroded. Version 0.2.0 adds this and
+    keeps NaN pixels out of the mask; before, closing removed a border about
+    ``structure_size`` pixels wide (an all-foreground 8 x 8 frame kept 36 of
+    64 pixels).
     """
-    binary = np.abs(data) > threshold
+    finite = np.isfinite(data)
+    with np.errstate(invalid="ignore"):
+        binary = (np.abs(data) > threshold) & finite
     structure = np.ones((structure_size, structure_size), dtype=bool)
-    return ndimage.binary_closing(binary, structure=structure)
+    pad = structure_size
+    closed = ndimage.binary_closing(
+        np.pad(binary, pad, mode="edge"), structure=structure
+    )[pad:-pad, pad:-pad]
+    return closed & finite
 
 
-@versioned_filter("0.1.0")
+@versioned_filter("0.1.1")
 def mask_adaptive(
     data: np.ndarray, block_size: int = 15, offset: float = 0.0
 ) -> np.ndarray:
@@ -125,8 +151,9 @@ def mask_adaptive(
     Mask pixels above the mean of their local block.
 
     The image is divided into non-overlapping square blocks of ``block_size``
-    pixels (smaller at the right and bottom edges), and each pixel is compared
-    with the mean of its own block.
+    pixels, starting at the first row and column that contain finite pixels
+    (blocks are smaller at the right and bottom edges), and each pixel is
+    compared with the mean of the finite pixels of its own block.
 
     Parameters
     ----------
@@ -142,15 +169,37 @@ def mask_adaptive(
     -------
     numpy.ndarray
         Boolean mask, True where a pixel is greater than its block mean plus
-        ``offset``.
+        ``offset``. NaN and infinite pixels are False.
+
+    Notes
+    -----
+    Starting the blocks at the finite data, not at the frame's corner, means
+    NaN padding from alignment does not move them: a padded frame gives the
+    same mask as the frame cropped to its finite pixels. Frames without NaN
+    rows or columns at the top or left give the same mask as before.
+
+    Version 0.1.1 adds this, and takes block means over finite pixels; before,
+    a block containing one NaN pixel was left out of the mask entirely.
     """
-    h, w = data.shape
     mask = np.zeros_like(data, dtype=bool)
-    for i in range(0, h, block_size):
-        for j in range(0, w, block_size):
+    finite = np.isfinite(data)
+    if not finite.any():
+        return mask
+    # Smallest rectangle (bounding box) that contains every finite pixel; the
+    # blocks start at its top-left corner. Written out here rather than shared
+    # with gaussian_filter, so this function's version covers all its code.
+    rows = np.flatnonzero(finite.any(axis=1))
+    cols = np.flatnonzero(finite.any(axis=0))
+    r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    for i in range(r0, r1, block_size):
+        for j in range(c0, c1, block_size):
             block = data[i : i + block_size, j : j + block_size]
-            local_mean = np.mean(block)
-            mask_block = block > (local_mean + offset)
+            use = finite[i : i + block_size, j : j + block_size]
+            if not use.any():
+                continue
+            local_mean = block[use].mean()
+            with np.errstate(invalid="ignore"):
+                mask_block = (block > (local_mean + offset)) & use
             mask[i : i + block_size, j : j + block_size] = mask_block
     return mask
 

@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Filters after alignment no longer turn whole frames into NaN (changes results).** `align_frames` pads shifted
+  frames with NaN by default, and `zero_mean`, `zero_median` and `row_median_align` (and their masked versions) then
+  returned frames that were entirely NaN: on the bundled `.aris` file, aligning and then flattening left every frame
+  NaN. `mask_mean_offset` returned an empty mask, `mask_adaptive` left out every block containing a NaN pixel, and
+  `gaussian_filter` spread the NaN by about `4 * sigma` pixels. These now use only finite pixels and keep NaN where it
+  was, so a NaN-padded frame gives the same result as the frame cropped to its finite pixels; `mask_adaptive` now
+  starts its blocks at the first finite row and column, so padding does not move them. Frames without NaN give the
+  same results as before (#139).
+- **Per-frame filters on integer stacks are no longer truncated (changes results).** The output kept the input's
+  integer type, so `zero_mean` on an `int32` stack gave `-2` instead of `-2.5`. Integer stacks now give float64
+  results (#139).
+- **`mask_morphological` no longer erodes the frame edges (changes results).** Closing removed a border about
+  `structure_size` pixels wide, so features touching the edge were lost or shrunk; an all-foreground 8×8 frame kept
+  36 of 64 pixels. NaN pixels are no longer masked (#139).
+- `replace_nan` on a 2D frame with `mode="mean"` or `"median"` filled each NaN with the mean or median of its row; it
+  now uses the whole frame (#139).
+- Filter versions: `zero_mean` and `zero_mean_masked` 0.2.1; `zero_median`, `zero_median_masked`, `row_median_align`,
+  `row_median_align_masked`, `gaussian_filter`, `mask_mean_offset`, `mask_adaptive` and `replace_nan` 0.1.1;
+  `mask_morphological` 0.2.0.
+
+### Changed
+
+- `CONTRIBUTING.md` explains when to bump a filter's or analysis module's version, including when a helper it calls
+  changes, and shared helpers list the components that use them.
+
 ## [0.5.4] - 2026-11-27
 
 This release fixes `.aris` heights (loaded in metres instead of nm) and `.jpk` folder orientation (frames were upside

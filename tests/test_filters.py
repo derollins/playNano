@@ -223,11 +223,11 @@ def test_mask_morphological_basic():
     )
     mask = mask_gen.mask_morphological(data, threshold=1.0, structure_size=3)
 
-    # The mask will include the pixels above threshold, after closing.
-    # Check the expected True pixels manually:
+    # Both pixels above the threshold are kept, including the one on the
+    # top edge (before 0.2.0, closing eroded it; #139).
     expected_mask = np.array(
         [
-            [False, False, False],
+            [False, True, False],
             [False, True, False],
             [False, False, False],
         ]
@@ -249,19 +249,10 @@ def test_mask_morphological_fills_small_holes():
     )
     mask = mask_gen.mask_morphological(data, threshold=1.0, structure_size=3)
 
-    # The mask after closing should fill some holes but not all.
-    expected_mask = np.array(
-        [
-            [False, False, False, False, False],
-            [False, True, True, True, False],
-            [False, True, True, True, False],
-            [False, True, True, True, False],
-            [False, False, False, False, False],
-        ]
-    )
+    # Closing fills the one-pixel gaps between the centre and the ring, and
+    # the ring along the edges is kept (before 0.2.0 it was eroded away; #139).
+    expected_mask = np.ones((5, 5), dtype=bool)
     np.testing.assert_array_equal(mask, expected_mask)
-    # sum is 9 True pixels
-    assert np.sum(mask) == 9
 
 
 def test_mask_adaptive_blocks():
@@ -451,7 +442,7 @@ def test_zero_mean_masked_all_foreground():
     """Test that error is raised if whole image is masked."""
     data = np.ones((2, 2))
     mask = np.ones_like(data, dtype=bool)  # all foreground
-    with pytest.raises(ValueError, match="Mask excludes all pixels"):
+    with pytest.raises(ValueError, match="Mask excludes all finite pixels"):
         zero_mean_masked(data, mask)
 
 
@@ -502,7 +493,7 @@ def test_zero_median_masked_all_foreground():
     """Test that error is raised if whole image is masked."""
     data = np.ones((2, 2))
     mask = np.ones_like(data, dtype=bool)  # all foreground
-    with pytest.raises(ValueError, match="Mask excludes all pixels"):
+    with pytest.raises(ValueError, match="Mask excludes all finite pixels"):
         zero_median_masked(data, mask)
 
 
@@ -623,3 +614,168 @@ def test_flatten_filter_versions():
     assert remove_plane_masked.__version__ == "0.1.1"
     assert filters.polynomial_flatten.__version__ == "0.2.0"
     assert polynomial_flatten_masked.__version__ == "0.2.0"
+
+
+# --- NaN padding, integer input and mask borders (#139) ---
+
+
+def _padded_and_cropped():
+    """
+    Return a NaN-padded frame, the same frame cropped, their masks and the crop.
+
+    The padding is alignment-style: NaN bands at the top and right around a
+    fully finite rectangle.
+    """
+    rng = np.random.default_rng(1)
+    h, w = 70, 90
+    yy, xx = np.mgrid[0:h, 0:w]
+    full = 0.03 * xx - 0.02 * yy + 0.0004 * (xx - 40) ** 2
+    full = full + rng.normal(0, 0.1, (h, w))
+    full[25:40, 30:50] += 3.0
+    full[50:58, 60:75] += 2.0
+    padded = full.copy()
+    padded[:6, :] = np.nan
+    padded[:, -9:] = np.nan
+    box = (slice(6, h), slice(0, w - 9))
+    feature = np.zeros((h, w), dtype=bool)
+    feature[25:40, 30:50] = True
+    mask_padded = feature & np.isfinite(padded)
+    return padded, full[box], mask_padded, feature[box], box
+
+
+PADDING_INVARIANT = {
+    "zero_mean": lambda a, m: filters.zero_mean(a),
+    "zero_median": lambda a, m: filters.zero_median(a),
+    "row_median_align": lambda a, m: filters.row_median_align(a),
+    "remove_plane": lambda a, m: filters.remove_plane(a),
+    "polynomial_flatten": lambda a, m: filters.polynomial_flatten(a, order=3),
+    "gaussian_filter": lambda a, m: filters.gaussian_filter(a, sigma=2.0),
+    "zero_mean_masked": lambda a, m: zero_mean_masked(a, m),
+    "zero_median_masked": lambda a, m: zero_median_masked(a, m),
+    "row_median_align_masked": lambda a, m: row_median_align_masked(a, m),
+    "remove_plane_masked": lambda a, m: remove_plane_masked(a, m),
+    "polynomial_flatten_masked": lambda a, m: polynomial_flatten_masked(a, m),
+    "mask_threshold": lambda a, m: mask_gen.mask_threshold(a, 1.0),
+    "mask_mean_offset": lambda a, m: mask_gen.mask_mean_offset(a),
+    "mask_morphological": lambda a, m: mask_gen.mask_morphological(a, 1.0),
+    "mask_adaptive": lambda a, m: mask_gen.mask_adaptive(a, block_size=15),
+}
+
+
+@pytest.mark.parametrize("name", PADDING_INVARIANT)
+def test_nan_padding_gives_same_result_as_cropping(name):
+    """On a NaN-padded frame, finite pixels get the result the cropped frame gets."""
+    padded, cropped, mask_padded, mask_cropped, box = _padded_and_cropped()
+    fn = PADDING_INVARIANT[name]
+
+    out_padded = fn(padded, mask_padded)
+    out_cropped = fn(cropped, mask_cropped)
+
+    if out_padded.dtype == bool:
+        np.testing.assert_array_equal(out_padded[box], out_cropped)
+        assert not out_padded[~np.isfinite(padded)].any()  # NaN is never masked
+    else:
+        np.testing.assert_allclose(out_padded[box], out_cropped, rtol=0, atol=1e-9)
+        np.testing.assert_array_equal(np.isnan(out_padded), np.isnan(padded))
+
+
+def test_gaussian_filter_scattered_nan_does_not_spread():
+    """Isolated NaN pixels stay NaN, and their neighbours stay finite."""
+    data = np.random.default_rng(0).normal(size=(30, 30))
+    data[10, 10] = np.nan
+    data[20, 5] = np.nan
+    out = filters.gaussian_filter(data, sigma=1.0)
+    np.testing.assert_array_equal(np.isnan(out), np.isnan(data))
+
+
+def test_gaussian_filter_without_nan_matches_scipy():
+    """Frames without NaN give exactly SciPy's result, in the input dtype."""
+    from scipy import ndimage
+
+    data = np.random.default_rng(0).normal(size=(30, 30)).astype(np.float32)
+    out = filters.gaussian_filter(data, sigma=2.0)
+    assert out.dtype == np.float32
+    np.testing.assert_array_equal(out, ndimage.gaussian_filter(data, sigma=2.0))
+
+
+def test_mask_adaptive_masks_blocks_containing_nan():
+    """A block with a NaN pixel is still masked, using its finite pixels."""
+    data = np.zeros((10, 10))
+    data[2:4, 2:4] = 5.0
+    data[0, 0] = np.nan
+    mask = mask_gen.mask_adaptive(data, block_size=10)
+    assert mask[2:4, 2:4].all()
+    assert mask.sum() == 4
+
+
+def test_masked_filters_raise_when_mask_covers_every_finite_pixel():
+    """With no finite background left, the masked mean and median raise."""
+    data = np.array([[1.0, np.nan], [2.0, np.nan]])
+    mask = np.array([[True, False], [True, False]])
+    with pytest.raises(ValueError, match="finite"):
+        zero_mean_masked(data, mask)
+    with pytest.raises(ValueError, match="finite"):
+        zero_median_masked(data, mask)
+
+
+def test_mean_filters_leave_all_nan_frame_unchanged():
+    """A frame with no finite pixels is returned as NaN, without an error."""
+    data = np.full((4, 4), np.nan)
+    for fn in (filters.zero_mean, filters.zero_median, filters.row_median_align):
+        assert np.isnan(fn(data)).all()
+    assert not mask_gen.mask_mean_offset(data).any()
+
+
+def test_mask_morphological_does_not_erode_the_edges():
+    """An all-foreground frame stays fully masked, and edge features keep their size."""
+    assert mask_gen.mask_morphological(np.ones((8, 8)), threshold=0.5).all()
+
+    data = np.zeros((12, 12))
+    data[:, :3] = 2.0  # a feature along the left edge
+    mask = mask_gen.mask_morphological(data, threshold=1.0, structure_size=3)
+    np.testing.assert_array_equal(mask, data > 1.0)
+
+
+def test_integer_stack_filters_are_not_truncated():
+    """Per-frame filters on an int32 stack return float results, not truncated ones."""
+    from playnano.afm_stack import AFMImageStack
+
+    frames = np.array([[[1, 4], [7, 2]]] * 3, dtype=np.int32)
+    stack = AFMImageStack(
+        data=frames, pixel_size_nm=1.0, channel="height", file_path="int.npz"
+    )
+    stack.apply(["zero_mean"])
+    assert np.issubdtype(stack.data.dtype, np.floating)
+    np.testing.assert_allclose(stack.data[0], [[-2.5, 0.5], [3.5, -1.5]])
+
+
+def test_nan_handling_filter_versions():
+    """Filters whose output changed for NaN or edge pixels have new versions."""
+    assert filters.zero_mean.__version__ == "0.2.1"
+    assert filters.zero_median.__version__ == "0.1.1"
+    assert filters.row_median_align.__version__ == "0.1.1"
+    assert filters.gaussian_filter.__version__ == "0.1.1"
+    assert zero_mean_masked.__version__ == "0.2.1"
+    assert zero_median_masked.__version__ == "0.1.1"
+    assert row_median_align_masked.__version__ == "0.1.1"
+    assert mask_gen.mask_mean_offset.__version__ == "0.1.1"
+    assert mask_gen.mask_adaptive.__version__ == "0.1.1"
+    assert mask_gen.mask_morphological.__version__ == "0.2.0"
+
+
+def test_mask_adaptive_unchanged_without_leading_nan():
+    """Without NaN rows or columns at the top or left, blocks start at the corner."""
+    rng = np.random.default_rng(3)
+    data = rng.normal(size=(40, 50))
+    data[-3:, :] = np.nan  # padding at the bottom does not move the blocks
+
+    expected = np.zeros(data.shape, dtype=bool)
+    for i in range(0, 40, 15):
+        for j in range(0, 50, 15):
+            block = data[i : i + 15, j : j + 15]
+            finite = np.isfinite(block)
+            with np.errstate(invalid="ignore"):
+                expected[i : i + 15, j : j + 15] = (
+                    block > block[finite].mean()
+                ) & finite
+    np.testing.assert_array_equal(mask_gen.mask_adaptive(data, block_size=15), expected)
