@@ -7,7 +7,7 @@
         <link rel="prefetch" href="../../../_static/logo/playnano_logo_dark.svg" as="image">
 
     <link rel="shortcut icon" href="../../../_static/favicon.ico"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
-        <title>playnano.processing.mask_generators - playnano v0.5.4 documentation</title>
+        <title>playnano.processing.mask_generators - playnano v0.5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -163,7 +163,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../../../index.html"><div class="brand">playnano v0.5.4 documentation</div></a>
+      <a href="../../../index.html"><div class="brand">playnano v0.5.5 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -474,6 +474,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -578,7 +579,7 @@
 
 <div class="viewcode-block" id="mask_mean_offset">
 <a class="viewcode-back" href="../../../api/playnano.processing.mask_generators.html#playnano.processing.mask_generators.mask_mean_offset">[docs]</a>
-<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.0"</span><span class="p">)</span>
+<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.1"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">mask_mean_offset</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">factor</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Mask pixels more than ``factor`` standard deviations above the mean.</span>
@@ -595,14 +596,26 @@
 <span class="sd">    -------</span>
 <span class="sd">    numpy.ndarray</span>
 <span class="sd">        Boolean mask, True where ``data - mean(data) &gt; factor * std(data)``.</span>
+<span class="sd">        NaN and infinite pixels are False.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    The mean and standard deviation are taken over finite pixels. Version</span>
+<span class="sd">    0.1.1 adds this; before, one NaN pixel gave an empty mask.</span>
 <span class="sd">    """</span>
-    <span class="k">return</span> <span class="p">(</span><span class="n">data</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">data</span><span class="p">))</span> <span class="o">&gt;</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">data</span><span class="p">)</span></div>
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+    <span class="n">values</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="n">finite</span><span class="p">]</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">above</span> <span class="o">=</span> <span class="p">(</span><span class="n">data</span> <span class="o">-</span> <span class="n">values</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">&gt;</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">values</span><span class="o">.</span><span class="n">std</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">above</span> <span class="o">&amp;</span> <span class="n">finite</span></div>
 
 
 
 <div class="viewcode-block" id="mask_morphological">
 <a class="viewcode-back" href="../../../api/playnano.processing.mask_generators.html#playnano.processing.mask_generators.mask_morphological">[docs]</a>
-<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.0"</span><span class="p">)</span>
+<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.2.0"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">mask_morphological</span><span class="p">(</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">structure_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
@@ -626,21 +639,35 @@
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    numpy.ndarray</span>
-<span class="sd">        Boolean mask after closing.</span>
+<span class="sd">        Boolean mask after closing. NaN and infinite pixels are False.</span>
 
 <span class="sd">    See Also</span>
 <span class="sd">    --------</span>
 <span class="sd">    scipy.ndimage.binary_closing : The closing operation used.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    The image edges are extended before closing and trimmed afterwards, so</span>
+<span class="sd">    features touching the edge are not eroded. Version 0.2.0 adds this and</span>
+<span class="sd">    keeps NaN pixels out of the mask; before, closing removed a border about</span>
+<span class="sd">    ``structure_size`` pixels wide (an all-foreground 8 x 8 frame kept 36 of</span>
+<span class="sd">    64 pixels).</span>
 <span class="sd">    """</span>
-    <span class="n">binary</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">data</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">threshold</span>
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+        <span class="n">binary</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">data</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">threshold</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">finite</span>
     <span class="n">structure</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="n">structure_size</span><span class="p">,</span> <span class="n">structure_size</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">ndimage</span><span class="o">.</span><span class="n">binary_closing</span><span class="p">(</span><span class="n">binary</span><span class="p">,</span> <span class="n">structure</span><span class="o">=</span><span class="n">structure</span><span class="p">)</span></div>
+    <span class="n">pad</span> <span class="o">=</span> <span class="n">structure_size</span>
+    <span class="n">closed</span> <span class="o">=</span> <span class="n">ndimage</span><span class="o">.</span><span class="n">binary_closing</span><span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">pad</span><span class="p">(</span><span class="n">binary</span><span class="p">,</span> <span class="n">pad</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"edge"</span><span class="p">),</span> <span class="n">structure</span><span class="o">=</span><span class="n">structure</span>
+    <span class="p">)[</span><span class="n">pad</span><span class="p">:</span><span class="o">-</span><span class="n">pad</span><span class="p">,</span> <span class="n">pad</span><span class="p">:</span><span class="o">-</span><span class="n">pad</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">closed</span> <span class="o">&amp;</span> <span class="n">finite</span></div>
 
 
 
 <div class="viewcode-block" id="mask_adaptive">
 <a class="viewcode-back" href="../../../api/playnano.processing.mask_generators.html#playnano.processing.mask_generators.mask_adaptive">[docs]</a>
-<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.0"</span><span class="p">)</span>
+<span class="nd">@versioned_filter</span><span class="p">(</span><span class="s2">"0.1.1"</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">mask_adaptive</span><span class="p">(</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">block_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">15</span><span class="p">,</span> <span class="n">offset</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
@@ -648,8 +675,9 @@
 <span class="sd">    Mask pixels above the mean of their local block.</span>
 
 <span class="sd">    The image is divided into non-overlapping square blocks of ``block_size``</span>
-<span class="sd">    pixels (smaller at the right and bottom edges), and each pixel is compared</span>
-<span class="sd">    with the mean of its own block.</span>
+<span class="sd">    pixels, starting at the first row and column that contain finite pixels</span>
+<span class="sd">    (blocks are smaller at the right and bottom edges), and each pixel is</span>
+<span class="sd">    compared with the mean of the finite pixels of its own block.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -665,15 +693,37 @@
 <span class="sd">    -------</span>
 <span class="sd">    numpy.ndarray</span>
 <span class="sd">        Boolean mask, True where a pixel is greater than its block mean plus</span>
-<span class="sd">        ``offset``.</span>
+<span class="sd">        ``offset``. NaN and infinite pixels are False.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    Starting the blocks at the finite data, not at the frame's corner, means</span>
+<span class="sd">    NaN padding from alignment does not move them: a padded frame gives the</span>
+<span class="sd">    same mask as the frame cropped to its finite pixels. Frames without NaN</span>
+<span class="sd">    rows or columns at the top or left give the same mask as before.</span>
+
+<span class="sd">    Version 0.1.1 adds this, and takes block means over finite pixels; before,</span>
+<span class="sd">    a block containing one NaN pixel was left out of the mask entirely.</span>
 <span class="sd">    """</span>
-    <span class="n">h</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span>
     <span class="n">mask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">block_size</span><span class="p">):</span>
-        <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">block_size</span><span class="p">):</span>
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">mask</span>
+    <span class="c1"># Smallest rectangle (bounding box) that contains every finite pixel; the</span>
+    <span class="c1"># blocks start at its top-left corner. Written out here rather than shared</span>
+    <span class="c1"># with gaussian_filter, so this function's version covers all its code.</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+    <span class="n">cols</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">finite</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">))</span>
+    <span class="n">r0</span><span class="p">,</span> <span class="n">r1</span><span class="p">,</span> <span class="n">c0</span><span class="p">,</span> <span class="n">c1</span> <span class="o">=</span> <span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">rows</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">cols</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">cols</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">r0</span><span class="p">,</span> <span class="n">r1</span><span class="p">,</span> <span class="n">block_size</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">c0</span><span class="p">,</span> <span class="n">c1</span><span class="p">,</span> <span class="n">block_size</span><span class="p">):</span>
             <span class="n">block</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">block_size</span><span class="p">,</span> <span class="n">j</span> <span class="p">:</span> <span class="n">j</span> <span class="o">+</span> <span class="n">block_size</span><span class="p">]</span>
-            <span class="n">local_mean</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-            <span class="n">mask_block</span> <span class="o">=</span> <span class="n">block</span> <span class="o">&gt;</span> <span class="p">(</span><span class="n">local_mean</span> <span class="o">+</span> <span class="n">offset</span><span class="p">)</span>
+            <span class="n">use</span> <span class="o">=</span> <span class="n">finite</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">block_size</span><span class="p">,</span> <span class="n">j</span> <span class="p">:</span> <span class="n">j</span> <span class="o">+</span> <span class="n">block_size</span><span class="p">]</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">use</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+                <span class="k">continue</span>
+            <span class="n">local_mean</span> <span class="o">=</span> <span class="n">block</span><span class="p">[</span><span class="n">use</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
+            <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+                <span class="n">mask_block</span> <span class="o">=</span> <span class="p">(</span><span class="n">block</span> <span class="o">&gt;</span> <span class="p">(</span><span class="n">local_mean</span> <span class="o">+</span> <span class="n">offset</span><span class="p">))</span> <span class="o">&amp;</span> <span class="n">use</span>
             <span class="n">mask</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">block_size</span><span class="p">,</span> <span class="n">j</span> <span class="p">:</span> <span class="n">j</span> <span class="o">+</span> <span class="n">block_size</span><span class="p">]</span> <span class="o">=</span> <span class="n">mask_block</span>
     <span class="k">return</span> <span class="n">mask</span></div>
 
@@ -731,7 +781,7 @@
       
     </aside>
   </div>
-</div><script src="../../../_static/documentation_options.js?v=1a12988a"></script>
+</div><script src="../../../_static/documentation_options.js?v=be6a1c93"></script>
     <script src="../../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>

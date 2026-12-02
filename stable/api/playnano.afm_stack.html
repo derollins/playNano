@@ -8,7 +8,7 @@
         <link rel="prefetch" href="../_static/logo/playnano_logo_dark.svg" as="image">
 
     <link rel="shortcut icon" href="../_static/favicon.ico"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
-        <title>playnano.afm_stack module - playnano v0.5.4 documentation</title>
+        <title>playnano.afm_stack module - playnano v0.5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -164,7 +164,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">playnano v0.5.4 documentation</div></a>
+      <a href="../index.html"><div class="brand">playnano v0.5.5 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -534,15 +535,18 @@
 <li><p><strong>data</strong> (<a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><em>numpy.ndarray</em></a>) – Frames, shape (n_frames, height, width), heights in nm. Stored as given,
 without copying.</p></li>
 <li><p><strong>pixel_size_nm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Pixel size in nm, used when a frame has no <code class="docutils literal notranslate"><span class="pre">frame_pixel_size_nm</span></code>. Must
-be a positive Python <code class="docutils literal notranslate"><span class="pre">int</span></code> or <code class="docutils literal notranslate"><span class="pre">float</span></code>: NumPy numbers are rejected.</p></li>
+be a positive, finite number; NumPy numbers are accepted. Stored as a
+Python <code class="docutils literal notranslate"><span class="pre">float</span></code>.</p></li>
 <li><p><strong>channel</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Channel name, for example <code class="docutils literal notranslate"><span class="pre">&quot;height_trace&quot;</span></code>.</p></li>
 <li><p><strong>file_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/library/pathlib.html#pathlib.Path" title="(in Python v3.15)"><em>pathlib.Path</em></a>) – File or folder the data came from. Stored as given; used for default
 output names.</p></li>
 <li><p><strong>frame_metadata</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – One dict per frame, with keys from <code class="docutils literal notranslate"><span class="pre">FRAME_METADATA_KEYS</span></code> in
 <a class="reference internal" href="playnano.utils.io_utils.html#module-playnano.utils.io_utils" title="playnano.utils.io_utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">playnano.utils.io_utils</span></code></a>; other keys give a warning. A shorter
 list is padded with empty dicts. Timestamps are converted with
-<a class="reference internal" href="playnano.utils.time_utils.html#playnano.utils.time_utils.normalize_timestamps" title="playnano.utils.time_utils.normalize_timestamps"><code class="xref py py-func docutils literal notranslate"><span class="pre">playnano.utils.time_utils.normalize_timestamps()</span></code></a>, and a frame
-without one gets <code class="docutils literal notranslate"><span class="pre">&quot;timestamp&quot;:</span> <span class="pre">None</span></code>. Default is None (no metadata).</p></li>
+<a class="reference internal" href="playnano.utils.time_utils.html#playnano.utils.time_utils.normalise_timestamps" title="playnano.utils.time_utils.normalise_timestamps"><code class="xref py py-func docutils literal notranslate"><span class="pre">playnano.utils.time_utils.normalise_timestamps()</span></code></a>, and a frame
+without one gets <code class="docutils literal notranslate"><span class="pre">&quot;timestamp&quot;:</span> <span class="pre">None</span></code>. NumPy numbers in the dicts are
+stored as Python numbers, so the metadata can be saved as JSON.
+Default is None (no metadata).</p></li>
 </ul>
 </dd>
 </dl>
@@ -703,9 +707,16 @@ depending on the format; empty if the reader found none. Stored in
 <dt class="sig sig-object py" id="playnano.afm_stack.AFMImageStack.apply">
 <span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">steps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><span class="pre">ndarray</span></a></span></span><a class="reference internal" href="../_modules/playnano/afm_stack.html#AFMImageStack.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#playnano.afm_stack.AFMImageStack.apply" title="Link to this definition">¶</a></dt>
 <dd><p>Apply processing steps by name, without recording provenance.</p>
-<p>A quick way to process a stack interactively. For processing you can
-repeat and report, use
-<a class="reference internal" href="playnano.processing.pipeline.html#playnano.processing.pipeline.ProcessingPipeline" title="playnano.processing.pipeline.ProcessingPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">playnano.processing.pipeline.ProcessingPipeline</span></code></a>.</p>
+<div class="deprecated">
+<p><span class="versionmodified deprecated">Deprecated since version 0.5.5: </span><code class="docutils literal notranslate"><span class="pre">apply</span></code> does not record provenance and will be removed in 0.6.0.
+Use <a class="reference internal" href="playnano.processing.pipeline.html#playnano.processing.pipeline.ProcessingPipeline" title="playnano.processing.pipeline.ProcessingPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">playnano.processing.pipeline.ProcessingPipeline</span></code></a>, which
+records every step, for example
+<code class="docutils literal notranslate"><span class="pre">ProcessingPipeline(stack).add_filter(&quot;remove_plane&quot;).run()</span></code>
+(see Examples). Two differences: the pipeline takes keyword
+arguments per step (<code class="docutils literal notranslate"><span class="pre">apply</span></code> passed the same ones to every step),
+and mask steps are added with <code class="docutils literal notranslate"><span class="pre">add_mask</span></code>, filters with
+<code class="docutils literal notranslate"><span class="pre">add_filter</span></code>.</p>
+</div>
 <p>Each name is looked up in this order:</p>
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;clear&quot;</span></code>: forget the current mask;</p></li>
@@ -749,10 +760,11 @@ a video filter fails, the step is skipped.</p>
 <span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">playnano.afm_stack</span><span class="w"> </span><span class="kn">import</span> <span class="n">AFMImageStack</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">yy</span><span class="p">,</span> <span class="n">xx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mgrid</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">32</span><span class="p">,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">32</span><span class="p">]</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="mf">0.1</span> <span class="o">*</span> <span class="n">xx</span> <span class="o">+</span> <span class="mf">0.05</span> <span class="o">*</span> <span class="n">yy</span><span class="p">]</span> <span class="o">*</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">playnano.processing.pipeline</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProcessingPipeline</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">stack</span> <span class="o">=</span> <span class="n">AFMImageStack</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="s2">"height_trace"</span><span class="p">,</span> <span class="s2">"demo.h5-jpk"</span><span class="p">)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">out</span> <span class="o">=</span> <span class="n">stack</span><span class="o">.</span><span class="n">apply</span><span class="p">([</span><span class="s2">"remove_plane"</span><span class="p">])</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="nb">sorted</span><span class="p">(</span><span class="n">stack</span><span class="o">.</span><span class="n">processed</span><span class="p">),</span> <span class="nb">bool</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
-<span class="go">(['raw', 'remove_plane'], True)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">out</span> <span class="o">=</span> <span class="n">ProcessingPipeline</span><span class="p">(</span><span class="n">stack</span><span class="p">)</span><span class="o">.</span><span class="n">add_filter</span><span class="p">(</span><span class="s2">"remove_plane"</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="nb">bool</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="mi">0</span><span class="p">)),</span> <span class="nb">len</span><span class="p">(</span><span class="n">stack</span><span class="o">.</span><span class="n">provenance</span><span class="p">[</span><span class="s2">"processing"</span><span class="p">][</span><span class="s2">"steps"</span><span class="p">])</span>
+<span class="go">(True, 1)</span>
 </pre></div>
 </div>
 </dd></dl>
@@ -782,11 +794,17 @@ a video filter fails, the step is skipped.</p>
 <dt class="sig sig-object py" id="playnano.afm_stack.AFMImageStack.export_analysis_log">
 <span class="sig-name descname"><span class="pre">export_analysis_log</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference internal" href="../_modules/playnano/afm_stack.html#AFMImageStack.export_analysis_log"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#playnano.afm_stack.AFMImageStack.export_analysis_log" title="Link to this definition">¶</a></dt>
 <dd><p>Save the analysis results as a JSON file. Currently always raises an error.</p>
+<div class="deprecated">
+<p><span class="versionmodified deprecated">Deprecated since version 0.5.5: </span><code class="docutils literal notranslate"><span class="pre">export_analysis_log</span></code> has never worked and will be removed in
+0.6.0. Save the log while the analysis runs with
+<code class="docutils literal notranslate"><span class="pre">AnalysisPipeline().run(stack,</span> <span class="pre">log_to=&quot;log.json&quot;)</span></code> (arrays
+summarised), or write every value with
+<code class="docutils literal notranslate"><span class="pre">export_analysis_to_json(&quot;results.json&quot;,</span> <span class="pre">record)</span></code>, where
+<code class="docutils literal notranslate"><span class="pre">record</span></code> is what <a class="reference internal" href="playnano.analysis.pipeline.html#playnano.analysis.pipeline.AnalysisPipeline.run" title="playnano.analysis.pipeline.AnalysisPipeline.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run()</span></code></a>
+returns (see <a class="reference internal" href="playnano.analysis.export.html#playnano.analysis.export.export_analysis_to_json" title="playnano.analysis.export.export_analysis_to_json"><code class="xref py py-func docutils literal notranslate"><span class="pre">playnano.analysis.export.export_analysis_to_json()</span></code></a>).</p>
+</div>
 <p>It looks for results in an <code class="docutils literal notranslate"><span class="pre">analysis_results</span></code> attribute, which nothing in
-playNano sets, so it raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> even after an analysis has run.
-To save results, pass the record returned by
-<a class="reference internal" href="playnano.analysis.pipeline.html#playnano.analysis.pipeline.AnalysisPipeline.run" title="playnano.analysis.pipeline.AnalysisPipeline.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">playnano.analysis.pipeline.AnalysisPipeline.run()</span></code></a> to
-<a class="reference internal" href="playnano.analysis.export.html#playnano.analysis.export.export_analysis_to_json" title="playnano.analysis.export.export_analysis_to_json"><code class="xref py py-func docutils literal notranslate"><span class="pre">playnano.analysis.export.export_analysis_to_json()</span></code></a>.</p>
+playNano sets, so it raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> even after an analysis has run.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/library/pathlib.html#pathlib.Path" title="(in Python v3.15)"><em>pathlib.Path</em></a>) – File to write. Its folder is created if missing.</p>
@@ -1163,7 +1181,7 @@ None.</p>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=1a12988a"></script>
+</div><script src="../_static/documentation_options.js?v=be6a1c93"></script>
     <script src="../_static/doctools.js?v=9bcbadda"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>

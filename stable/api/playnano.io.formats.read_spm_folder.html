@@ -8,7 +8,7 @@
         <link rel="prefetch" href="../_static/logo/playnano_logo_dark.svg" as="image">
 
     <link rel="shortcut icon" href="../_static/favicon.ico"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
-        <title>playnano.io.formats.read_spm_folder module - playnano v0.5.4 documentation</title>
+        <title>playnano.io.formats.read_spm_folder module - playnano v0.5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -164,7 +164,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">playnano v0.5.4 documentation</div></a>
+      <a href="../index.html"><div class="brand">playnano v0.5.5 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -516,12 +517,14 @@
           <section id="module-playnano.io.formats.read_spm_folder">
 <span id="playnano-io-formats-read-spm-folder-module"></span><h1>playnano.io.formats.read_spm_folder module<a class="headerlink" href="#module-playnano.io.formats.read_spm_folder" title="Link to this heading">¶</a></h1>
 <p>Load a folder of Bruker NanoScope <code class="docutils literal notranslate"><span class="pre">.spm</span></code> files, one per frame, as an AFMImageStack.</p>
-<p>Files are read with AFMReader, which returns heights in nm. Frames are taken in
-file-name order.</p>
+<p>Files are read with AFMReader, which returns heights in nm. Frames are put in
+acquisition order (see <a class="reference internal" href="#playnano.io.formats.read_spm_folder.load_spm_folder" title="playnano.io.formats.read_spm_folder.load_spm_folder"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_spm_folder()</span></code></a>).</p>
 <p>Timing: if every file’s header has <code class="docutils literal notranslate"><span class="pre">Relative</span> <span class="pre">frame</span> <span class="pre">time</span></code>, those times give
 <code class="docutils literal notranslate"><span class="pre">timestamp</span></code> (s from the first frame) and <code class="docutils literal notranslate"><span class="pre">frame_duration_s</span></code> (the time to
-the next frame), which include any pause between frames. If any file lacks it,
-the whole stack uses an even interval of lines / <code class="docutils literal notranslate"><span class="pre">Scan</span> <span class="pre">Rate</span></code>.</p>
+the next frame), which include any pause between frames. Otherwise, if every
+file’s <code class="docutils literal notranslate"><span class="pre">Date</span></code> is different, <code class="docutils literal notranslate"><span class="pre">timestamp</span></code> is taken from <code class="docutils literal notranslate"><span class="pre">Date</span></code> (one-second
+precision) and <code class="docutils literal notranslate"><span class="pre">frame_duration_s</span></code> is lines / <code class="docutils literal notranslate"><span class="pre">Scan</span> <span class="pre">Rate</span></code>. Otherwise the
+whole stack uses an even interval of lines / <code class="docutils literal notranslate"><span class="pre">Scan</span> <span class="pre">Rate</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">scan_direction</span></code> is stored per frame, because NanoScope time series can
 alternate between up and down frames. <code class="docutils literal notranslate"><span class="pre">start_epoch_ms</span></code> comes from each
 file’s <code class="docutils literal notranslate"><span class="pre">Date</span></code>.</p>
@@ -533,7 +536,7 @@ file’s <code class="docutils literal notranslate"><span class="pre">Date</span
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>folder_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><a class="reference external" href="https://docs.python.org/3/library/pathlib.html#pathlib.Path" title="(in Python v3.15)"><em>pathlib.Path</em></a>) – Folder of frame files: <code class="docutils literal notranslate"><span class="pre">.spm</span></code> or numbered <code class="docutils literal notranslate"><span class="pre">.001</span></code>, <code class="docutils literal notranslate"><span class="pre">.002</span></code> …
-files. Files are sorted by name.</p></li>
+files. See Notes for the frame order.</p></li>
 <li><p><strong>channel</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Channel to load, for example <code class="docutils literal notranslate"><span class="pre">&quot;Height&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;ZSensor&quot;</span></code> or
 <code class="docutils literal notranslate"><span class="pre">&quot;Height</span> <span class="pre">Sensor&quot;</span></code>.</p></li>
 </ul>
@@ -543,8 +546,9 @@ files. Files are sorted by name.</p></li>
 <code class="docutils literal notranslate"><span class="pre">frame_metadata</span></code> entry holds <code class="docutils literal notranslate"><span class="pre">timestamp</span></code> (s from the first frame),
 <code class="docutils literal notranslate"><span class="pre">frame_pixel_size_nm</span></code>, <code class="docutils literal notranslate"><span class="pre">line_rate</span></code>, <code class="docutils literal notranslate"><span class="pre">frame_duration_s</span></code>,
 <code class="docutils literal notranslate"><span class="pre">start_epoch_ms</span></code> and <code class="docutils literal notranslate"><span class="pre">scan_direction</span></code>. The last frame’s
-<code class="docutils literal notranslate"><span class="pre">frame_duration_s</span></code> is None when real frame times are used, because
-there is no next frame to measure to.</p>
+<code class="docutils literal notranslate"><span class="pre">frame_duration_s</span></code> is None when <code class="docutils literal notranslate"><span class="pre">Relative</span> <span class="pre">frame</span> <span class="pre">time</span></code> is used,
+because there is no next frame to measure to. See the module
+description for where the times come from.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="playnano.afm_stack.html#playnano.afm_stack.AFMImageStack" title="playnano.afm_stack.AFMImageStack">AFMImageStack</a></p>
@@ -558,6 +562,28 @@ there is no next frame to measure to.</p>
 </dd>
 </dl>
 <p class="rubric">Notes</p>
+<p>NanoScope names each capture <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;.0_&lt;capture</span> <span class="pre">number&gt;.spm</span></code>, for
+example <code class="docutils literal notranslate"><span class="pre">sample_1.0_00004.spm</span></code>, <code class="docutils literal notranslate"><span class="pre">sample_1.0_00005.spm</span></code>.
+Older versions use a numbered extension instead, for example
+<code class="docutils literal notranslate"><span class="pre">sample_1.001</span></code>, <code class="docutils literal notranslate"><span class="pre">sample_1.002</span></code>. Every matching file in the folder is
+loaded as one stack, so the folder should hold a single series.</p>
+<p>The files do not record a frame index, so frames are put in acquisition
+order like this:</p>
+<ol class="arabic simple">
+<li><p>If every file has a recorded time and no two are equal, by time.</p></li>
+<li><p>Otherwise by file name, with numbers compared as numbers
+(<code class="docutils literal notranslate"><span class="pre">.0_00009.spm</span></code> before <code class="docutils literal notranslate"><span class="pre">.0_00010.spm</span></code> and <code class="docutils literal notranslate"><span class="pre">frame_2</span></code> before
+<code class="docutils literal notranslate"><span class="pre">frame_10</span></code>). Gaps in the capture numbers are allowed.</p></li>
+</ol>
+<p>A warning is logged when the time order differs from the name order.
+<code class="docutils literal notranslate"><span class="pre">stack.acquisition[&quot;frame_order&quot;]</span></code> records which rule was used
+(<code class="docutils literal notranslate"><span class="pre">&quot;acquisition_time&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;file_name&quot;</span></code>) and
+<code class="docutils literal notranslate"><span class="pre">stack.acquisition[&quot;frame_order_source&quot;]</span></code> the time field, if any.
+The time is <code class="docutils literal notranslate"><span class="pre">Relative</span> <span class="pre">frame</span> <span class="pre">time</span></code> if every file has it, otherwise
+<code class="docutils literal notranslate"><span class="pre">Date</span></code>, which has one-second precision, so frames recorded within the
+same second fall back to name order. The capture numbers in the names are
+assigned by NanoScope as files are saved, so name order normally matches
+time order.</p>
 <p><code class="docutils literal notranslate"><span class="pre">Date</span></code> is local time with one-second precision, but it is stored as if
 it were UTC, so <code class="docutils literal notranslate"><span class="pre">start_epoch_ms</span></code> can be off by the time zone offset. Use
 it for records, not to align recordings to better than a second.</p>
@@ -659,7 +685,7 @@ units. Malformed lines are skipped.</p>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=1a12988a"></script>
+</div><script src="../_static/documentation_options.js?v=be6a1c93"></script>
     <script src="../_static/doctools.js?v=9bcbadda"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>

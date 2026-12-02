@@ -8,7 +8,7 @@
         <link rel="prefetch" href="../_static/logo/playnano_logo_dark.svg" as="image">
 
     <link rel="shortcut icon" href="../_static/favicon.ico"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
-        <title>playnano.processing.masked_filters module - playnano v0.5.4 documentation</title>
+        <title>playnano.processing.masked_filters module - playnano v0.5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -164,7 +164,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">playnano v0.5.4 documentation</div></a>
+      <a href="../index.html"><div class="brand">playnano v0.5.5 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -475,6 +475,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -612,8 +613,8 @@ pixels, which are left out of the fit; False marks background.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Row-aligned image, as float64. Rows with no background pixels are left
-unchanged.</p>
+<dd class="field-even"><p>Row-aligned image, as float64. Rows with no finite background pixels
+are left unchanged.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
@@ -622,6 +623,10 @@ unchanged.</p>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">mask</span></code> and <code class="docutils literal notranslate"><span class="pre">data</span></code> have different shapes.</p>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>NaN and infinite pixels are left out of the medians and stay NaN or
+infinite. Version 0.1.1 adds this; before, one NaN background pixel made
+its whole row NaN.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -644,10 +649,14 @@ image is used and a warning is logged.</p></li>
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">mask</span></code> and <code class="docutils literal notranslate"><span class="pre">data</span></code> have different shapes, or every pixel is
-    masked.</p>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">mask</span></code> and <code class="docutils literal notranslate"><span class="pre">data</span></code> have different shapes, or the mask covers
+    every finite pixel.</p>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>NaN and infinite pixels are left out of the mean and stay NaN or infinite;
+an image with no finite pixels is returned unchanged. Version 0.2.1 adds
+this; before, one NaN background pixel made the whole frame NaN.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -670,10 +679,14 @@ whole image is used and a warning is logged.</p></li>
 <dd class="field-odd"><p><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)">numpy.ndarray</a></p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">mask</span></code> and <code class="docutils literal notranslate"><span class="pre">data</span></code> have different shapes, or every pixel is
-    masked.</p>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">mask</span></code> and <code class="docutils literal notranslate"><span class="pre">data</span></code> have different shapes, or the mask covers
+    every finite pixel.</p>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p>NaN and infinite pixels are left out of the median and stay NaN or
+infinite; an image with no finite pixels is returned unchanged. Version
+0.1.1 adds this; before, one NaN background pixel made the whole frame NaN.</p>
 </dd></dl>
 
 </section>
@@ -751,7 +764,7 @@ whole image is used and a warning is logged.</p></li>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=1a12988a"></script>
+</div><script src="../_static/documentation_options.js?v=be6a1c93"></script>
     <script src="../_static/doctools.js?v=9bcbadda"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>

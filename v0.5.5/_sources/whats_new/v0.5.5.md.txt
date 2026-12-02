@@ -1,0 +1,97 @@
+# What's New in *playNano* 0.5.5
+
+**Release date:** 2026-12-02
+
+This is a bug-fix release, and upgrading is recommended for all users. It fixes
+filters that gave wrong results on frames padded with NaN by alignment and on
+integer stacks, a mask that eroded the frame edges, and folders of `.spm` and
+`.jpk` files that could load out of order. It also fixes several export and
+reload failures, and deprecates two `AFMImageStack` methods that bypass or
+never worked with provenance.
+
+## Before You Upgrade
+
+- **Re-run processing that aligns frames and then flattens them.** With the
+  default NaN padding from `align_frames`, `zero_mean`, `zero_median` and
+  `row_median_align` (and their masked versions) turned whole frames into NaN.
+  They now use only the finite pixels.
+- **Re-run processing of integer stacks.** Per-frame filters kept the integer
+  type, so results were truncated (`-2` instead of `-2.5`).
+- **Re-run anything using `mask_morphological`.** It removed a border about
+  `structure_size` pixels wide, so features touching the frame edge were lost.
+- **Check `.spm` and `.jpk` folders.** Frames could load out of order if the file
+  names were not zero-padded (`frame_10` before `frame_2`) or did not match the
+  recording order. `.spm` folders without `Relative frame time` now get their
+  times from each file's `Date`, so pauses between captures show.
+- **Replace `AFMImageStack.apply`** with `ProcessingPipeline`, which records
+  provenance. `apply` now gives a `FutureWarning` and will be removed in 0.6.0.
+
+## Fixed
+
+### Processing
+
+- **NaN Padding from Alignment:** `zero_mean`, `zero_median`,
+  `row_median_align`, their masked versions, `mask_mean_offset`, `mask_adaptive`
+  and `gaussian_filter` use only finite pixels and keep NaN where it was. A
+  NaN-padded frame gives the same result as the frame cropped to its finite
+  pixels, and frames without NaN give the same results as before.
+- **Integer Stacks:** Per-frame filters on integer stacks give float64 results
+  instead of truncated integers.
+- **`mask_morphological` Edges:** Features touching the frame edge are no longer
+  eroded, and NaN pixels are no longer masked.
+- **`replace_nan` on One Frame:** The `"mean"` and `"median"` modes use the
+  whole frame, not each row.
+- **NumPy Frame Indices:** `drop_frames` with a NumPy array of indices, for
+  example from `np.where`, no longer fails in `ProcessingPipeline`.
+- **Filter Versions:** Every filter whose results changed has a new version,
+  recorded in provenance (see the Changelog for the list).
+
+### File loading
+
+- **Frame Order in Folders:** Folders of `.spm` and `.jpk` files are ordered by
+  the time each frame was recorded when every file has a distinct time, and
+  otherwise by file name with numbers compared as numbers (`frame_2` before
+  `frame_10`). A warning is logged when the two orders differ, and
+  `stack.acquisition["frame_order"]` records which was used.
+- **`.spm` Frame Times:** Without `Relative frame time`, times come from each
+  file's `Date` (to the nearest second) when every file's is different.
+- **Upper-Case `.JPK` Files:** Found on Linux and macOS.
+- **TIFF Files:** One-frame OME-TIFFs reload, and plain (non-OME) TIFF stacks can
+  be processed after loading, with a warning that the pixel size was assumed.
+- **NumPy Numbers:** `AFMImageStack` accepts NumPy numbers for the pixel size,
+  frame indices and timestamps, and stores them as Python numbers, so frame
+  metadata can always be saved as JSON. A NumPy `float32` timestamp was
+  previously replaced by `None`.
+
+### Exporting
+
+- **Raw NPZ Exports:** After frames were removed, a raw NPZ export saved the
+  wrong timestamps and frame metadata. It now matches HDF5.
+- **OME-TIFF Without Timestamps:** Export no longer fails when frames have no
+  timestamp.
+- **NPZ String Paths:** `save_npz_bundle` accepts the output path as a string.
+
+## Deprecated
+
+- **`AFMImageStack.apply`** does not record provenance. Use
+  `ProcessingPipeline`, for example
+  `ProcessingPipeline(stack).add_filter("remove_plane").run()`. It will be
+  removed in 0.6.0.
+- **`AFMImageStack.export_analysis_log`** has never worked. Use
+  `AnalysisPipeline.run(stack, log_to=path)`, or
+  `export_analysis_to_json(path, record)`. It will be removed in 0.6.0.
+
+## Changed
+
+- `playnano.utils.time_utils.normalize_timestamps` is renamed
+  `normalise_timestamps`.
+- The GUI screenshot in the README and documentation is updated.
+
+## Known Issue
+
+- **Dropping frames in the GUI:** After frames are removed in the GUI, playback
+  and switching to the raw view stop updating the frame and log errors; the
+  window stays open. Remove frames with the command line or
+  `ProcessingPipeline` until this is fixed in 0.6.0.
+
+For the full list of changes, see the **Changelog**.

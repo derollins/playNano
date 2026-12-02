@@ -7,7 +7,7 @@
         <link rel="prefetch" href="../../../_static/logo/playnano_logo_dark.svg" as="image">
 
     <link rel="shortcut icon" href="../../../_static/favicon.ico"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
-        <title>playnano.io.data_loaders - playnano v0.5.4 documentation</title>
+        <title>playnano.io.data_loaders - playnano v0.5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -163,7 +163,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../../../index.html"><div class="brand">playnano v0.5.4 documentation</div></a>
+      <a href="../../../index.html"><div class="brand">playnano v0.5.5 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -474,6 +474,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.2.html">What’s New in <em>playNano</em> 0.5.2</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.3.html">What’s New in <em>playNano</em> 0.5.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.4.html">What’s New in <em>playNano</em> 0.5.4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../whats_new/v0.5.5.html">What’s New in <em>playNano</em> 0.5.5</a></li>
 </ul>
 </li>
 </ul>
@@ -534,6 +535,41 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">playnano.afm_stack</span><span class="w"> </span><span class="kn">import</span> <span class="n">AFMImageStack</span>
 
 <span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_attach_saved_provenance</span><span class="p">(</span>
+    <span class="n">stack</span><span class="p">:</span> <span class="n">AFMImageStack</span><span class="p">,</span> <span class="n">saved</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">bundle_type</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Merge provenance read from a file over the stack's default structure.</span>
+
+<span class="sd">    Top-level sections the file does not have keep their defaults (for</span>
+<span class="sd">    example ``processing`` with an empty ``steps`` list), so a file with</span>
+<span class="sd">    partial or no provenance, such as a plain TIFF, can still be processed.</span>
+<span class="sd">    Sections that are dicts in both are merged, the file's keys winning.</span>
+<span class="sd">    ``provenance["bundle"]`` records the file and its type.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    stack : AFMImageStack</span>
+<span class="sd">        The newly built stack; its ``provenance`` is updated in place.</span>
+<span class="sd">    saved : dict</span>
+<span class="sd">        Provenance read from the file (may be empty).</span>
+<span class="sd">    path : str or pathlib.Path</span>
+<span class="sd">        The file, recorded as ``bundle_file``.</span>
+<span class="sd">    bundle_type : str</span>
+<span class="sd">        ``"npz"``, ``"h5"`` or ``"ome-tiff"``.</span>
+<span class="sd">    """</span>
+    <span class="n">merged</span> <span class="o">=</span> <span class="n">stack</span><span class="o">.</span><span class="n">provenance</span>
+    <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">saved</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">merged</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">),</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="n">merged</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">merged</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="o">**</span><span class="n">value</span><span class="p">}</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">merged</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+    <span class="n">merged</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"bundle"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+        <span class="n">bundle_file</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">bundle_type</span><span class="o">=</span><span class="n">bundle_type</span>
+    <span class="p">)</span>
+
 
 <span class="c1">#: The only pickle globals an object array of text needs: NumPy's array</span>
 <span class="c1">#: constructor (``numpy.core`` in NumPy 1, ``numpy._core`` in NumPy 2), the</span>
@@ -702,12 +738,7 @@
     <span class="k">if</span> <span class="n">state_backups</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">stack</span><span class="o">.</span><span class="n">state_backups</span> <span class="o">=</span> <span class="n">state_backups</span>
 
-    <span class="c1"># Provenance</span>
-    <span class="n">saved_prov</span> <span class="o">=</span> <span class="n">provenance</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-    <span class="c1"># annotate bundle info</span>
-    <span class="n">saved_prov</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"bundle"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">bundle_file</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">bundle_type</span><span class="o">=</span><span class="s2">"npz"</span><span class="p">)</span>
-    <span class="c1"># then replace stack.provenance wholesale</span>
-    <span class="n">stack</span><span class="o">.</span><span class="n">provenance</span> <span class="o">=</span> <span class="n">saved_prov</span>
+    <span class="n">_attach_saved_provenance</span><span class="p">(</span><span class="n">stack</span><span class="p">,</span> <span class="n">provenance</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="s2">"npz"</span><span class="p">)</span>
 
     <span class="c1"># Processed and mask layers</span>
     <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">arrs</span><span class="p">:</span>
@@ -797,16 +828,69 @@
         <span class="k">if</span> <span class="n">state_backups</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">stack</span><span class="o">.</span><span class="n">state_backups</span> <span class="o">=</span> <span class="n">state_backups</span>
 
-        <span class="c1"># Attach provenance and mark as bundle</span>
-        <span class="n">saved_prov</span> <span class="o">=</span> <span class="n">provenance</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="n">saved_prov</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"bundle"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
-            <span class="n">bundle_file</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">bundle_type</span><span class="o">=</span><span class="s2">"h5"</span>
-        <span class="p">)</span>
-        <span class="c1"># then replace stack.provenance wholesale</span>
-        <span class="n">stack</span><span class="o">.</span><span class="n">provenance</span> <span class="o">=</span> <span class="n">saved_prov</span>
+        <span class="n">_attach_saved_provenance</span><span class="p">(</span><span class="n">stack</span><span class="p">,</span> <span class="n">provenance</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="s2">"h5"</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">stack</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_read_ome_xml</span><span class="p">(</span>
+    <span class="n">ome_xml</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">n_frames</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">channel</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">],</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Read the pixel size, frame times and channel name from OME-XML.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    ome_xml : str or None</span>
+<span class="sd">        The file's OME-XML, or None for a plain TIFF.</span>
+<span class="sd">    path : str or pathlib.Path</span>
+<span class="sd">        The file, for warnings.</span>
+<span class="sd">    n_frames : int</span>
+<span class="sd">        Number of frames, for the default times.</span>
+<span class="sd">    channel : str</span>
+<span class="sd">        Channel name to use if the XML does not give one.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    tuple of (float, list of float, str)</span>
+<span class="sd">        Pixel size in nm (1.0 if missing, with a warning), frame times in s</span>
+<span class="sd">        (the frame index if missing) and the channel name.</span>
+<span class="sd">    """</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">xml.etree.ElementTree</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ET</span>
+
+    <span class="n">ps_nm</span> <span class="o">=</span> <span class="mf">1.0</span>
+    <span class="n">timestamps</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_frames</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">ome_xml</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+            <span class="s2">"</span><span class="si">%s</span><span class="s2"> is not an OME-TIFF: pixel size assumed to be 1.0 nm and frame "</span>
+            <span class="s2">"times set to the frame index."</span><span class="p">,</span>
+            <span class="n">path</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">ps_nm</span><span class="p">,</span> <span class="n">timestamps</span><span class="p">,</span> <span class="n">channel</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">root</span> <span class="o">=</span> <span class="n">ET</span><span class="o">.</span><span class="n">fromstring</span><span class="p">(</span><span class="n">ome_xml</span><span class="p">)</span>
+        <span class="n">ns</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ome"</span><span class="p">:</span> <span class="s2">"http://www.openmicroscopy.org/Schemas/OME/2016-06"</span><span class="p">}</span>
+
+        <span class="n">pixels</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">".//ome:Pixels"</span><span class="p">,</span> <span class="n">namespaces</span><span class="o">=</span><span class="n">ns</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">pixels</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">pixels</span><span class="o">.</span><span class="n">attrib</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"PhysicalSizeX"</span><span class="p">):</span>
+            <span class="n">ps_nm</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">pixels</span><span class="o">.</span><span class="n">attrib</span><span class="p">[</span><span class="s2">"PhysicalSizeX"</span><span class="p">])</span> <span class="o">*</span> <span class="mf">1e3</span>  <span class="c1"># µm → nm</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"</span><span class="si">%s</span><span class="s2"> has no PhysicalSizeX: pixel size assumed to be 1.0 nm."</span><span class="p">,</span> <span class="n">path</span>
+            <span class="p">)</span>
+
+        <span class="n">planes</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="s2">".//ome:Plane"</span><span class="p">,</span> <span class="n">namespaces</span><span class="o">=</span><span class="n">ns</span><span class="p">)</span>
+        <span class="n">time_points</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">attrib</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DeltaT"</span><span class="p">,</span> <span class="n">i</span><span class="p">))</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">planes</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="n">time_points</span><span class="p">:</span>
+            <span class="n">timestamps</span> <span class="o">=</span> <span class="n">time_points</span>
+
+        <span class="n">channel_elem</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">".//ome:Channel"</span><span class="p">,</span> <span class="n">namespaces</span><span class="o">=</span><span class="n">ns</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">channel_elem</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="s2">"Name"</span> <span class="ow">in</span> <span class="n">channel_elem</span><span class="o">.</span><span class="n">attrib</span><span class="p">:</span>
+            <span class="n">channel</span> <span class="o">=</span> <span class="n">channel_elem</span><span class="o">.</span><span class="n">attrib</span><span class="p">[</span><span class="s2">"Name"</span><span class="p">]</span>
+    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to parse OME-XML metadata for </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ps_nm</span><span class="p">,</span> <span class="n">timestamps</span><span class="p">,</span> <span class="n">channel</span>
 
 
 <div class="viewcode-block" id="load_ome_tiff_stack">
@@ -847,8 +931,6 @@
 <span class="sd">    ValueError</span>
 <span class="sd">        If the image does not have 3 or 5 dimensions.</span>
 <span class="sd">    """</span>
-    <span class="kn">import</span><span class="w"> </span><span class="nn">xml.etree.ElementTree</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ET</span>
-
     <span class="c1"># read image + ome metadata</span>
     <span class="k">with</span> <span class="n">tifffile</span><span class="o">.</span><span class="n">TiffFile</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">tif</span><span class="p">:</span>
         <span class="n">img</span> <span class="o">=</span> <span class="n">tif</span><span class="o">.</span><span class="n">asarray</span><span class="p">()</span>
@@ -872,40 +954,20 @@
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Could not decode custom tag </span><span class="si">{</span><span class="n">custom_tag_id</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-        <span class="c1"># Normalize dimensions</span>
+        <span class="c1"># Normalize dimensions. tifffile drops length-1 axes, so a one-frame</span>
+        <span class="c1"># file reads as 2D (Y, X).</span>
         <span class="k">if</span> <span class="n">img</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">5</span><span class="p">:</span>
             <span class="n">data</span> <span class="o">=</span> <span class="n">img</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
         <span class="k">elif</span> <span class="n">img</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>
             <span class="n">data</span> <span class="o">=</span> <span class="n">img</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">img</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">img</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unexpected OME-TIFF shape: </span><span class="si">{</span><span class="n">img</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-        <span class="c1"># Defaults</span>
-        <span class="n">ps_nm</span> <span class="o">=</span> <span class="mf">1.0</span>
-        <span class="n">timestamps</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
-        <span class="n">channel_name</span> <span class="o">=</span> <span class="n">channel</span>
-
-        <span class="c1"># Parse OME-XML for physical sizes, timestamps, and channel name</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">root</span> <span class="o">=</span> <span class="n">ET</span><span class="o">.</span><span class="n">fromstring</span><span class="p">(</span><span class="n">ome_xml</span><span class="p">)</span>
-            <span class="n">ns</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ome"</span><span class="p">:</span> <span class="s2">"http://www.openmicroscopy.org/Schemas/OME/2016-06"</span><span class="p">}</span>
-
-            <span class="n">pixels</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">".//ome:Pixels"</span><span class="p">,</span> <span class="n">namespaces</span><span class="o">=</span><span class="n">ns</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">pixels</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">pixels</span><span class="o">.</span><span class="n">attrib</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"PhysicalSizeX"</span><span class="p">):</span>
-                <span class="n">ps_nm</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">pixels</span><span class="o">.</span><span class="n">attrib</span><span class="p">[</span><span class="s2">"PhysicalSizeX"</span><span class="p">])</span> <span class="o">*</span> <span class="mf">1e3</span>  <span class="c1"># µm → nm</span>
-
-            <span class="n">planes</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="s2">".//ome:Plane"</span><span class="p">,</span> <span class="n">namespaces</span><span class="o">=</span><span class="n">ns</span><span class="p">)</span>
-            <span class="n">time_points</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">attrib</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DeltaT"</span><span class="p">,</span> <span class="n">i</span><span class="p">))</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">planes</span><span class="p">)</span>
-            <span class="p">]</span>
-            <span class="k">if</span> <span class="n">time_points</span><span class="p">:</span>
-                <span class="n">timestamps</span> <span class="o">=</span> <span class="n">time_points</span>
-
-            <span class="n">channel_elem</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">".//ome:Channel"</span><span class="p">,</span> <span class="n">namespaces</span><span class="o">=</span><span class="n">ns</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">channel_elem</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="s2">"Name"</span> <span class="ow">in</span> <span class="n">channel_elem</span><span class="o">.</span><span class="n">attrib</span><span class="p">:</span>
-                <span class="n">channel_name</span> <span class="o">=</span> <span class="n">channel_elem</span><span class="o">.</span><span class="n">attrib</span><span class="p">[</span><span class="s2">"Name"</span><span class="p">]</span>
-        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to parse OME-XML metadata for </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">ps_nm</span><span class="p">,</span> <span class="n">timestamps</span><span class="p">,</span> <span class="n">channel_name</span> <span class="o">=</span> <span class="n">_read_ome_xml</span><span class="p">(</span>
+            <span class="n">ome_xml</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">channel</span>
+        <span class="p">)</span>
 
         <span class="n">frame_metadata</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"timestamp"</span><span class="p">:</span> <span class="n">t</span><span class="p">}</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">timestamps</span><span class="p">]</span>
         <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">frame_metadata</span><span class="p">:</span>
@@ -928,11 +990,7 @@
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Could not decode provenance from </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-        <span class="c1"># Always add bundle info</span>
-        <span class="n">provenance_clean</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"bundle"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
-            <span class="n">bundle_file</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">bundle_type</span><span class="o">=</span><span class="s2">"ome-tiff"</span>
-        <span class="p">)</span>
-        <span class="n">stack</span><span class="o">.</span><span class="n">provenance</span> <span class="o">=</span> <span class="n">provenance_clean</span>
+        <span class="n">_attach_saved_provenance</span><span class="p">(</span><span class="n">stack</span><span class="p">,</span> <span class="n">provenance_clean</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="s2">"ome-tiff"</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">stack</span></div>
 
@@ -968,7 +1026,7 @@
       
     </aside>
   </div>
-</div><script src="../../../_static/documentation_options.js?v=1a12988a"></script>
+</div><script src="../../../_static/documentation_options.js?v=be6a1c93"></script>
     <script src="../../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>

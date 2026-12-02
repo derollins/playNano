@@ -321,6 +321,18 @@ HDF5, NPZ, and OME-TIFF exports are designed for data archiving, round-trip
 reconstruction, and interoperability with external analysis tools. These formats
 do not include visual annotations but carry structured data, masks, and provenance.
 
+.. note::
+
+   Image data is saved as float32. Filters work in float64, so a reloaded
+   bundle can differ from the in-memory result by about 1 part in 10\ :sup:`7`
+   (about 1e-7 nm for heights of a few nm). Results computed from a reloaded
+   bundle are reproducible from that bundle, but may differ from the original
+   session in the last digits.
+
+With ``raw=True`` (Python only), all three formats save the
+unprocessed frames with the frame metadata and timestamps from before any frames
+were removed.
+
 
 .. _export-ome-tiff:
 
