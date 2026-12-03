@@ -422,7 +422,7 @@ def export_bundles(
 
     stem = sanitize_output_name(
         base_name,
-        Path(afm_stack.file_path).stem if afm_stack.file_path else "playnano_export",
+        Path(afm_stack.file_path).stem or "playnano_export",
     )
 
     if not raw and any(k != "raw" for k in afm_stack.processed):

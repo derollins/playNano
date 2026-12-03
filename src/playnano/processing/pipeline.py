@@ -81,10 +81,6 @@ class ProcessingPipeline:
     stack : AFMImageStack
         The stack to process. It is changed in place by :meth:`run`.
 
-    See Also
-    --------
-    playnano.afm_stack.AFMImageStack.apply : Run a list of steps in one call.
-
     Examples
     --------
     >>> from playnano.afm_stack import AFMImageStack

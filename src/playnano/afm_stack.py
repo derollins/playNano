@@ -1,8 +1,8 @@
 """
 The :class:`AFMImageStack` class, which holds an AFM video and everything done to it.
 
-The module also builds the lookup tables of built-in steps that
-:meth:`AFMImageStack.apply` and the processing pipeline use: ``FILTER_MAP``,
+The module also builds the lookup tables of built-in steps that the processing
+pipeline uses: ``FILTER_MAP``,
 ``MASK_MAP``, ``MASK_FILTERS_MAP``, ``VIDEO_FILTER_MAP`` and ``STACK_EDIT_MAP``.
 """
 
@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import warnings
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -59,8 +58,8 @@ class AFMImageStack:
     channel : str
         Channel name, for example ``"height_trace"``.
     file_path : str or pathlib.Path
-        File or folder the data came from. Stored as given; used for default
-        output names.
+        File or folder the data came from. Stored as a :class:`pathlib.Path`;
+        used for default output names.
     frame_metadata : list of dict, optional
         One dict per frame, with keys from ``FRAME_METADATA_KEYS`` in
         :mod:`playnano.utils.io_utils`; other keys give a warning. A shorter
@@ -79,15 +78,14 @@ class AFMImageStack:
         Pixel size in nm for frames without their own.
     channel : str
         Channel name.
-    file_path : str or pathlib.Path
+    file_path : pathlib.Path
         File or folder the data came from.
     frame_metadata : list of dict
         One dict per frame. Every dict has ``"timestamp"`` (s, or None); files
         loaded by playNano also have the other ``FRAME_METADATA_KEYS``.
     processed : dict
         Copies of the data, as arrays: ``"raw"`` before the first step, then
-        one per step, keyed ``"step_<n>_<name>"`` by the processing pipeline
-        or by step name by :meth:`apply`.
+        one per step, keyed ``"step_<n>_<name>"`` by the processing pipeline.
     masks : dict
         Boolean mask arrays from the processing pipeline, keyed
         ``"step_<n>_<name>"``.
@@ -132,7 +130,7 @@ class AFMImageStack:
         data: np.ndarray,
         pixel_size_nm: float,
         channel: str,
-        file_path: Path,
+        file_path: str | Path,
         frame_metadata: list[dict[str, Any]] = None,
     ) -> None:
         """Create the stack. The parameters are described in the class docstring."""
@@ -155,7 +153,7 @@ class AFMImageStack:
         self.data = data
         self.pixel_size_nm = float(pixel_size_nm)
         self.channel = channel
-        self.file_path = file_path
+        self.file_path = Path(file_path)
 
         # Validate and pad/trim metadata to match number of frames
         n = self.data.shape[0]
@@ -759,16 +757,6 @@ class AFMImageStack:
             )
         raise TypeError(f"Invalid index type: {type(idx).__name__}")
 
-    def _snapshot_raw(self):
-        """
-        Store the very first raw data under 'raw' in processed dict.
-
-        Subsequent calls do nothing.
-        """
-        if "raw" not in self.processed:
-            # copy the array so later modifications to self.data don’t touch 'raw'
-            self.processed["raw"] = self.data.copy()
-
     def export_processing_log(self, path: str) -> None:
         """
         Save the environment and processing provenance as a JSON file.
@@ -794,186 +782,6 @@ class AFMImageStack:
             os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             json.dump(record, f, indent=2, cls=NumpyEncoder)
-
-    def export_analysis_log(self, path: str) -> None:
-        """
-        Save the analysis results as a JSON file. Currently always raises an error.
-
-        .. deprecated:: 0.5.5
-            ``export_analysis_log`` has never worked and will be removed in
-            0.6.0. Save the log while the analysis runs with
-            ``AnalysisPipeline().run(stack, log_to="log.json")`` (arrays
-            summarised), or write every value with
-            ``export_analysis_to_json("results.json", record)``, where
-            ``record`` is what :meth:`~playnano.analysis.pipeline.AnalysisPipeline.run`
-            returns (see :func:`playnano.analysis.export.export_analysis_to_json`).
-
-        It looks for results in an ``analysis_results`` attribute, which nothing in
-        playNano sets, so it raises ``ValueError`` even after an analysis has run.
-
-        Parameters
-        ----------
-        path : str or pathlib.Path
-            File to write. Its folder is created if missing.
-
-        Raises
-        ------
-        ValueError
-            If the stack has no ``analysis_results`` attribute, or it is empty.
-        """
-        warnings.warn(
-            "AFMImageStack.export_analysis_log has never worked and will be removed "
-            "in 0.6.0; use AnalysisPipeline.run(stack, log_to=path), or "
-            "playnano.analysis.export.export_analysis_to_json(path, record) with the "
-            "record that run() returns.",
-            FutureWarning,
-            stacklevel=2,
-        )
-        from playnano.analysis.utils.common import NumpyEncoder
-
-        if not hasattr(self, "analysis_results") or not self.analysis_results:
-            raise ValueError(
-                "No analysis results found. Run an AnalysisPipeline first."
-            )
-
-        dir = os.path.dirname(path)
-        if dir:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(self.analysis_results, f, indent=2, cls=NumpyEncoder)
-
-    def apply(self, steps: list[str], **kwargs) -> np.ndarray:
-        """
-        Apply processing steps by name, without recording provenance.
-
-        .. deprecated:: 0.5.5
-            ``apply`` does not record provenance and will be removed in 0.6.0.
-            Use :class:`playnano.processing.pipeline.ProcessingPipeline`, which
-            records every step, for example
-            ``ProcessingPipeline(stack).add_filter("remove_plane").run()``
-            (see Examples). Two differences: the pipeline takes keyword
-            arguments per step (``apply`` passed the same ones to every step),
-            and mask steps are added with ``add_mask``, filters with
-            ``add_filter``.
-
-        Each name is looked up in this order:
-
-        1. ``"clear"``: forget the current mask;
-        2. a mask generator (``MASK_MAP``), which sets the mask for later
-           filters;
-        3. a method of this class;
-        4. a plugin registered under ``playnano.filters`` or
-           ``playnano.video_processing``;
-        5. a built-in filter (``FILTER_MAP``); if a mask is set and the filter
-           has a masked version (``MASK_FILTERS_MAP``), that version is used;
-        6. a video filter (``VIDEO_FILTER_MAP``);
-        7. a stack edit (``STACK_EDIT_MAP``), which also clears the mask.
-
-        Parameters
-        ----------
-        steps : list of str
-            Step names, applied in order, for example
-            ``["remove_plane", "mask_threshold", "row_median_align"]``.
-        **kwargs
-            Passed to every step. A step that does not accept them is called
-            without any.
-
-        Returns
-        -------
-        numpy.ndarray
-            The processed data, also stored in :attr:`data`.
-
-        Raises
-        ------
-        ValueError
-            If a step name is not found.
-
-        Notes
-        -----
-        :attr:`processed` gets ``"raw"`` (if not already there) and a copy of the
-        data after each step except ``"clear"`` and masks, keyed by step name, so a
-        repeated step replaces its earlier copy. Masks are not stored. If a filter
-        fails on a frame, that frame is left unchanged and a warning is logged; if
-        a video filter fails, the step is skipped.
-
-        Examples
-        --------
-        >>> import numpy as np
-        >>> from playnano.afm_stack import AFMImageStack
-        >>> yy, xx = np.mgrid[0:32, 0:32]
-        >>> data = np.stack([0.1 * xx + 0.05 * yy] * 2).astype(float)
-        >>> from playnano.processing.pipeline import ProcessingPipeline
-        >>> stack = AFMImageStack(data, 1.0, "height_trace", "demo.h5-jpk")
-        >>> out = ProcessingPipeline(stack).add_filter("remove_plane").run()
-        >>> bool(np.allclose(out, 0)), len(stack.provenance["processing"]["steps"])
-        (True, 1)
-        """
-        warnings.warn(
-            "AFMImageStack.apply does not record provenance and will be removed "
-            "in 0.6.0; use playnano.processing.pipeline.ProcessingPipeline, for "
-            'example ProcessingPipeline(stack).add_filter("remove_plane").run().',
-            FutureWarning,
-            stacklevel=2,
-        )
-        # 1) Snapshot raw data once
-        if "raw" not in self.processed:
-            self.processed["raw"] = self.data.copy()
-
-        arr = self.data
-        mask = None
-
-        for step in steps:
-            step_type, fn = self._resolve_step(step)
-
-            # (A) CLEAR
-            if step_type == "clear":
-                logger.info("Step 'clear' → dropping existing mask.")
-                mask = None
-                continue
-
-            # (B) MASK GENERATOR
-            elif step_type == "mask":
-                logger.info(f"Step '{step}' → computing new mask.")
-                mask = self._execute_mask_step(fn, arr, **kwargs)
-                continue  # masks don't modify arr
-
-            # (C) FILTER OR PLUGIN (2D/frame)
-            elif step_type in ("filter", "plugin"):
-                logger.info(f"Step '{step}' (filter) → applying per-frame.")
-                arr = self._execute_filter_step(fn, arr, mask, step, **kwargs)
-
-            # (D) VIDEO FILTER / VIDEO PLUGIN (3D)
-            elif step_type in ("video_filter", "video_plugin"):
-                logger.info(f"Step '{step}' (video filter) → applying to full stack.")
-                arr = self._execute_video_processing_step(fn, arr, **kwargs)
-
-            # (E) STACK EDIT
-            elif step_type == "stack_edit":
-                logger.info(f"Step '{step}' (stack edit) → applying to full stack.")
-                arr = self._execute_stack_edit_step(fn, arr, **kwargs)
-                mask = None  # masks invalid after structural change
-
-            # (F) METHOD
-            elif step_type == "method":
-                logger.info(f"Step '{step}' (method) → applying.")
-                try:
-                    new_arr = fn(arr, **kwargs)
-                except TypeError:
-                    new_arr = fn(**kwargs)
-                if new_arr is None:
-                    new_arr = getattr(self, "data", arr)
-                arr = new_arr
-
-            # (G) UNRECOGNIZED - should not happen due to _resolve_step
-            else:
-                raise ValueError(f"Unsupported step type '{step_type}'.")
-
-            # Store a snapshot in processed dict
-            self.processed[step] = arr.copy()
-
-        # 5) Save final output
-        self.data = arr
-        return arr
 
     def time_for_frame(self, idx: int) -> float:
         """
