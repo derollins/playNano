@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **`AFMImageStack.apply`**, deprecated in 0.5.5. Use `ProcessingPipeline`, which records provenance:
+  `stack.apply(["remove_plane"])` becomes `ProcessingPipeline(stack).add_filter("remove_plane").run()`. Results
+  are stored under `stack.processed["step_1_remove_plane"]`, not `stack.processed["remove_plane"]` (#148).
+- **`AFMImageStack.export_analysis_log`**, deprecated in 0.5.5; it never worked. Use
+  `AnalysisPipeline().run(stack, log_to=path)`, or `export_analysis_to_json(path, record)` with the record that
+  `run()` returns (#148).
+
+### Changed
+
+- **`AFMImageStack.file_path` is always a `pathlib.Path`.** Stacks from instrument readers stored a `str` and
+  stacks from bundles a `Path`. Code that uses string methods on it should use `str(stack.file_path)` (#148).
+
 ## [0.5.5] - 2026-12-02
 
 This release fixes filters that turned NaN-padded frames (from `align_frames`) entirely into NaN, integer stacks

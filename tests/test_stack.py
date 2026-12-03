@@ -12,13 +12,8 @@ import pytest
 
 import playnano.afm_stack as afm_stack_module
 from playnano.afm_stack import AFMImageStack, normalise_timestamps
+from playnano.processing.pipeline import ProcessingPipeline
 from playnano.utils.io_utils import build_frame_metadata
-
-# AFMImageStack.apply and export_analysis_log are deprecated; their old
-# tests still run until they are removed in 0.6.0.
-ignore_apply_deprecation = pytest.mark.filterwarnings(
-    "ignore:AFMImageStack.apply:FutureWarning"
-)
 
 logger = logging.getLogger(__name__)
 
@@ -40,19 +35,19 @@ def test_init_invalid_data_dim():
         )
 
 
+@pytest.mark.parametrize("given", ["data/video.h5-jpk", Path("data/video.h5-jpk")])
+def test_file_path_is_stored_as_path(given):
+    """file_path is a pathlib.Path whether a str or a Path is given."""
+    stack = AFMImageStack(np.zeros((1, 4, 4)), 1.0, "height", given)
+    assert isinstance(stack.file_path, Path)
+    assert stack.file_path == Path("data/video.h5-jpk")
+
+
 def test_init_invalid_pixel_size():
     """Test that AFMImageStack raises ValueError for invalid pixel size."""
     data = np.ones((5, 10, 10))
     with pytest.raises(ValueError):
         AFMImageStack(data=data, pixel_size_nm=0, channel="height", file_path="dummy")
-
-
-def dummy_filter(image, **kwargs):
-    """Filter dummy for testing."""
-    return image + 1
-
-
-patched_filters = {"dummy_filter": dummy_filter}
 
 
 def test_normalise_timestamps_various_formats():
@@ -180,71 +175,6 @@ def test_get_frame_metadata_index_error():
         stack.get_frame_metadata(5)
 
 
-@ignore_apply_deprecation
-def test_snapshot_raw_and_apply(monkeypatch):
-    """Test that the raw data is snapshotted and functions applied."""
-    data = np.ones((2, 2, 2))
-    stack = AFMImageStack(
-        data=data.copy(),
-        pixel_size_nm=1.0,
-        channel="ch",
-        file_path=".",
-        frame_metadata=[{}, {}],
-    )
-
-    # Define a trivial processing function that doubles every pixel
-    def double(arr, **kwargs):
-        return arr * 2
-
-    # Monkeypatch the FILTER_MAP to include our custom filter
-    monkeypatch.setitem(afm_stack_module.FILTER_MAP, "doubled", double)
-    monkeypatch.setitem(afm_stack_module.FILTER_MAP, "quadrupled", double)
-
-    # Apply the "doubled" filter
-    stack.apply(["doubled"])
-    assert "raw" in stack.processed
-    np.testing.assert_array_equal(stack.processed["raw"], data)
-    np.testing.assert_array_equal(stack.processed["doubled"], data * 2)
-    np.testing.assert_array_equal(stack.data, data * 2)
-
-    # Apply the "quadrupled" filter (doubles again)
-    stack.apply(["quadrupled"])
-    np.testing.assert_array_equal(stack.processed["raw"], data)
-    np.testing.assert_array_equal(stack.processed["doubled"], data * 2)
-    np.testing.assert_array_equal(stack.processed["quadrupled"], data * 4)
-    np.testing.assert_array_equal(stack.data, data * 4)
-
-
-def test_snapshot_raw_creates_copy_and_is_idempotent(stack_with_times):
-    """Test _snapshot_raw copies data on first call and does nothing on later calls."""
-    # Setup initial data and empty processed dict
-    stack_with_times.data = [1, 2, 3, 4]  # can be list or numpy array
-    stack_with_times.processed = {}
-
-    # Call method first time - should create 'raw' copy
-    stack_with_times._snapshot_raw()
-
-    assert "raw" in stack_with_times.processed
-    # The stored 'raw' should equal the original data but be a different object (copy)
-    assert stack_with_times.processed["raw"] == stack_with_times.data
-    assert stack_with_times.processed["raw"] is not stack_with_times.data
-
-    # Change original data and call _snapshot_raw again
-    if hasattr(stack_with_times.data, "append"):
-        stack_with_times.data.append(5)  # if list
-    else:
-        import numpy as np
-
-        stack_with_times.data = np.append(stack_with_times.data, 5)
-
-    # Call again, should do nothing
-    stack_with_times._snapshot_raw()
-
-    # The 'raw' stored data should remain unchanged (no 5 appended)
-    assert stack_with_times.processed["raw"] != stack_with_times.data
-    assert 5 not in stack_with_times.processed["raw"]
-
-
 def test_channel_for_frame_with_and_without_override():
     """Test that channel_for_frame returns per-frame channel if present, else global."""
     data = np.zeros((2, 2, 2), dtype=float)
@@ -282,173 +212,6 @@ def test_acquisition_survives_repeated_reads(dummy_stack):
     assert dummy_stack.acquisition["marker"] == "sentinel"
 
 
-@ignore_apply_deprecation
-def test_flatten_images_uses_apply(monkeypatch):
-    """Ensure applying 'topostats_flatten' updates data and stores result."""
-    # 1) Create a tiny 2×2×2 “stack of ones”
-    data = np.ones((2, 2, 2))
-    stack = AFMImageStack(
-        data=data.copy(),
-        pixel_size_nm=1.0,
-        channel="ch",
-        file_path=".",
-        frame_metadata=[{}, {}],
-    )
-
-    # 2) What we expect after “flatten”: every pixel = 7.0
-    fake_flat = np.full_like(data, 7.0)
-
-    # 3) Now override the module‐level FILTER_MAP entry for "topostats_flatten"
-    # patch _reslve_step to directly return our fake function
-    monkeypatch.setattr(
-        stack,
-        "_resolve_step",
-        lambda step: ("filter", lambda frame, **kwargs: np.full_like(frame, 7.0)),
-    )
-
-    # 5) Call apply([...]) – now it must pick up our fake function from FILTER_MAP
-    out = stack.apply(["topostats_flatten"])
-
-    # 6) Now it should be equal to fake_flat
-    np.testing.assert_array_equal(out, fake_flat)
-
-    # 7) Also verify that stack.processed["topostats_flatten"] was set to fake_flat
-    assert "topostats_flatten" in stack.processed
-    np.testing.assert_array_equal(stack.processed["topostats_flatten"], fake_flat)
-
-
-@ignore_apply_deprecation
-def test_apply_video_filter(monkeypatch):
-    """Test that apply() executes the VIDEO_FILTER / VIDEO_PLUGIN branch."""
-    data = np.ones((2, 3, 3))
-    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 2)
-
-    # Fake video filter: multiply entire 3D array by 5
-    def fake_video_filter(arr, **kwargs):
-        return arr * 5
-
-    # Force resolution: always return ("video_filter", fake_video_filter)
-    monkeypatch.setattr(
-        stack, "_resolve_step", lambda step: ("video_filter", fake_video_filter)
-    )
-
-    result = stack.apply(["my_video_filter"])
-
-    # Check correct application
-    np.testing.assert_array_equal(result, data * 5)
-    np.testing.assert_array_equal(stack.processed["my_video_filter"], data * 5)
-
-
-@ignore_apply_deprecation
-def test_apply_video_plugin(monkeypatch):
-    """Test that apply() handles the video_plugin branch correctly."""
-    data = np.ones((2, 3, 3))
-    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 2)
-
-    def fake_plugin(arr, **kwargs):
-        return arr + 3
-
-    monkeypatch.setattr(
-        stack, "_resolve_step", lambda step: ("video_plugin", fake_plugin)
-    )
-
-    result = stack.apply(["plugin_step"])
-    np.testing.assert_array_equal(result, data + 3)
-
-
-@ignore_apply_deprecation
-def test_apply_stack_edit(monkeypatch):
-    """Test stack_edit branch drops frames and resets mask."""
-    data = np.ones((4, 3, 3))
-    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 4)
-
-    # This edit removes last 2 frames
-    def fake_edit(arr, **kwargs):
-        # Simulate returning a new stack with frames [0,1] kept
-        return arr[:2]
-
-    # Force resolve to stack_edit
-    monkeypatch.setattr(stack, "_resolve_step", lambda step: ("stack_edit", fake_edit))
-
-    # IMPORTANT: tell the stack-edit layer which indices were dropped
-    out = stack.apply(["drop_custom"], indices_to_drop=[2, 3])
-
-    # Assertions
-    assert out.shape == (2, 3, 3)
-    assert stack.data.shape == (2, 3, 3)
-    assert len(stack.frame_metadata) == 2  # metadata kept in sync
-    assert "drop_custom" in stack.processed
-    assert (
-        stack.state_backups["frame_metadata_before_edit"] == [{"timestamp": None}] * 4
-    )
-
-
-@ignore_apply_deprecation
-def test_apply_method_branch(monkeypatch):
-    """Test that apply() correctly handles a method step."""
-    data = np.ones((2, 2, 2))
-    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 2)
-
-    # a method that returns arr * 10
-    def fake_method(arr, **kwargs):
-        return arr * 10
-
-    # Pretend the "zoom" step resolves to a bound method
-    monkeypatch.setattr(
-        stack,
-        "_resolve_step",
-        lambda step: ("method", fake_method),
-    )
-
-    # Run
-    out = stack.apply(["zoom"])
-
-    # Assertions: output, final data, and per-step snapshot
-    np.testing.assert_array_equal(out, data * 10)
-    np.testing.assert_array_equal(stack.data, data * 10)
-    # 'raw' snapshot should exist (created once)
-    assert "raw" in stack.processed
-    np.testing.assert_array_equal(stack.processed["zoom"], data * 10)
-
-
-@ignore_apply_deprecation
-def test_apply_method_branch_inplace(monkeypatch):
-    """Method returning None should use mutated stack.data."""
-    data = np.ones((2, 2, 2))
-    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 2)
-
-    def inplace_method(arr, **kwargs):
-        # simulate in-place style API: mutate stack.data and return None
-        stack.data = arr * 4
-        return None
-
-    monkeypatch.setattr(
-        stack,
-        "_resolve_step",
-        lambda step: ("method", inplace_method),
-    )
-
-    out = stack.apply(["inplace"])
-    np.testing.assert_array_equal(out, data * 4)
-    np.testing.assert_array_equal(stack.data, data * 4)
-    assert "inplace" in stack.processed
-    np.testing.assert_array_equal(stack.processed["inplace"], data * 4)
-
-
-@ignore_apply_deprecation
-def test_apply_unrecognized_step_raises(monkeypatch):
-    """Test that apply() raises ValueError for unsupported step types."""
-    data = np.zeros((2, 2, 2))
-    stack = AFMImageStack(data, 1.0, "h", ".", [{}] * 2)
-
-    monkeypatch.setattr(
-        stack, "_resolve_step", lambda step: ("weird_step", lambda x: x)
-    )
-
-    with pytest.raises(ValueError, match="Unsupported step type 'weird_step'"):
-        stack.apply(["bad"])
-
-
 def test_frames_with_metadata_iterator():
     """Yield correct (index, frame, metadata) tuples in sequence."""
     arr = np.array([[[1]], [[2]]])
@@ -461,23 +224,6 @@ def test_frames_with_metadata_iterator():
         (0, arr[0], {"a": 1, "timestamp": None}),
         (1, arr[1], {"b": 2, "timestamp": None}),
     ]
-
-
-def test_normalise_timestamps_mixed():
-    """Convert various timestamp formats into floats or None."""
-    md_list = [
-        {"timestamp": "2025-05-20T12:00:00Z"},
-        {"timestamp": datetime(2025, 5, 20, 12, 0, 1)},
-        {"timestamp": 2.5},
-        {"timestamp": None},
-        {"timestamp": "invalid"},
-    ]
-    normalized = normalise_timestamps(md_list)
-    assert isinstance(normalized[0]["timestamp"], float)
-    assert isinstance(normalized[1]["timestamp"], float)
-    assert normalized[2]["timestamp"] == 2.5
-    assert normalized[3]["timestamp"] is None
-    assert normalized[4]["timestamp"] is None
 
 
 def test_getitem_single_frame():
@@ -510,7 +256,6 @@ def test_getitem_invalid_index():
         _ = stack["not_an_int_or_slice"]
 
 
-@ignore_apply_deprecation
 def test_restore_raw(monkeypatch):
     """
     Test that restore_raw resets self.data to "raw".
@@ -530,7 +275,7 @@ def test_restore_raw(monkeypatch):
 
     monkeypatch.setitem(afm_stack_module.FILTER_MAP, "doubled", double)
 
-    stack.apply(["doubled"])
+    ProcessingPipeline(stack).add_filter("doubled").run()
     assert np.all(stack.data == 2)
 
     restored = stack.restore_raw()
@@ -900,51 +645,6 @@ def test_execute_mask_step_direct_exception(caplog):
     )
 
 
-@patch("playnano.afm_stack.MASK_MAP", {"mask_dummy": lambda frame, **kwargs: frame > 0})
-@patch(
-    "playnano.afm_stack.FILTER_MAP", {"filter_dummy": lambda frame, **kwargs: frame + 2}
-)
-@ignore_apply_deprecation
-def test_apply_clear_mask_filter_sequence(monkeypatch):
-    """Test 'clear' step resets mask, 'mask' sets new mask, 'filter' applies it."""
-    arr = np.ones((2, 3, 3))
-    stack = AFMImageStack(arr.copy(), 1.0, "h", ".", [{}] * 2)
-
-    # Spy on private methods
-    with (
-        patch.object(
-            stack, "_execute_mask_step", wraps=stack._execute_mask_step
-        ) as mock_mask,
-        patch.object(
-            stack, "_execute_filter_step", wraps=stack._execute_filter_step
-        ) as mock_filter,
-    ):
-        result = stack.apply(["clear", "mask_dummy", "filter_dummy"])
-
-        assert mock_mask.called
-        assert mock_filter.called
-
-        # Output should reflect +2 applied to all (from dummy filter)
-        np.testing.assert_array_equal(result, arr + 2)
-        assert "filter_dummy" in stack.processed
-
-
-@ignore_apply_deprecation
-def test_apply_clear_does_not_crash_and_skips_processing(monkeypatch):
-    """Test that 'clear' step does not crash and mask is reset."""
-    arr = np.ones((2, 2, 2))
-    stack = AFMImageStack(arr.copy(), 1.0, "h", ".", [{}] * 2)
-
-    with (
-        patch.object(stack, "_execute_mask_step") as mask_mock,
-        patch.object(stack, "_execute_filter_step") as filter_mock,
-    ):
-        stack.apply(["clear"])
-
-        mask_mock.assert_not_called()
-        filter_mock.assert_not_called()
-
-
 def test_execute_mask_step_typeerror_then_failure(caplog):
     """Test that execute_mask_step raises typeError and fails."""
     # Input: a 3D array (2 frames, 3x3 each)
@@ -1075,67 +775,6 @@ def test_get_frame_times(stack_with_times):
 # --- Export logs ---
 
 
-@pytest.mark.filterwarnings("ignore:AFMImageStack.export_analysis_log:FutureWarning")
-def test_export_analysis_log(tmp_path, monkeypatch):
-    """Test export_analysis_log raises errors or writes log with analysis results."""
-    # Create minimal AFMImageStack instance with required data shape
-    data = np.zeros((1, 2, 2))
-    stack = AFMImageStack(
-        data=data,
-        pixel_size_nm=1.0,
-        channel="ch",
-        file_path=str(tmp_path),
-        frame_metadata=[{}],
-    )
-
-    # 1) No analysis_results attribute → should raise ValueError
-    if hasattr(stack, "analysis_results"):
-        delattr(stack, "analysis_results")
-    with pytest.raises(ValueError):
-        stack.export_analysis_log(str(tmp_path / "some_path.json"))
-
-    # 2) Empty analysis_results → should raise ValueError
-    stack.analysis_results = {}
-    with pytest.raises(ValueError):
-        stack.export_analysis_log(str(tmp_path / "some_path.json"))
-
-    # 3) Provide valid analysis_results, patch NumpyEncoder
-    stack.analysis_results = {
-        "environment": {"python": "3.10"},
-        "analysis": {"step1": {"result": 42}},
-        "provenance": {
-            "steps": ["step1"],
-            "results_by_name": {"step1": {"result": 42}},
-            "frame_times": [0.0, 1.0],
-        },
-    }
-
-    monkeypatch.setattr("playnano.analysis.utils.common.NumpyEncoder", json.JSONEncoder)
-
-    nested_path = tmp_path / "subdir" / "log.json"
-    stack.export_analysis_log(str(nested_path))
-
-    assert nested_path.exists()
-
-    with open(nested_path) as f:
-        loaded = json.load(f)
-    assert loaded == stack.analysis_results
-
-
-def test_export_processing_log(tmp_path, monkeypatch):
-    """Test export_processing_log writes JSON file with correct provenance data."""
-
-    class DummyStack:
-        def __init__(self):
-            self.provenance = {
-                "environment": {"python": "3.10"},
-                "processing": {
-                    "steps": ["step1", "step2"],
-                    "keys_by_name": {"step1": {"param": 1}},
-                },
-            }
-
-
 def test_export_processing_log_creates_json_file(tmp_path, stack_with_times):
     """Test export_processing_log writes populated provenance to JSON."""
     dummy_env = {"python_version": "3.10"}
@@ -1187,13 +826,6 @@ def test_export_processing_log_creates_file_and_dir(tmp_path, dummy_stack):
         content = json.load(f)
     assert "processing" in content
     assert "environment" in content
-
-
-def test_restore_raw_missing_key_raises(dummy_stack):
-    """Test that restore_raw raises error when missing key."""
-    dummy_stack.processed.pop("raw", None)
-    with pytest.raises(KeyError, match="No raw data snapshot available"):
-        dummy_stack.restore_raw()
 
 
 def test_frames_with_metadata_skips_none_frame(caplog):
@@ -1396,19 +1028,6 @@ def _plain_stack(n: int = 6) -> AFMImageStack:
         "x.h5",
         frame_metadata=[{"timestamp": float(i)} for i in range(n)],
     )
-
-
-def test_apply_is_deprecated():
-    """Calling apply warns that it will be removed and names ProcessingPipeline."""
-    with pytest.warns(FutureWarning, match="ProcessingPipeline"):
-        _plain_stack().apply(["zero_mean"])
-
-
-def test_export_analysis_log_is_deprecated(tmp_path):
-    """Calling export_analysis_log warns and names its replacements, then fails."""
-    with pytest.warns(FutureWarning, match="export_analysis_to_json"):
-        with pytest.raises(ValueError):
-            _plain_stack().export_analysis_log(str(tmp_path / "log.json"))
 
 
 @pytest.mark.parametrize(

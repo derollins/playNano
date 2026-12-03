@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, Mock, patch
 import numpy as np
 import pytest
 
+from playnano import afm_stack
 from playnano.afm_stack import AFMImageStack
 from playnano.processing.pipeline import ProcessingPipeline, _get_plugin_version
 
@@ -336,25 +337,6 @@ def make_toy_stack():
         temp_path = Path(tmpdirname)
         # pixel_size_nm=1.0, channel=“h”, dummy metadata
         return AFMImageStack(data.copy(), 1.0, "h", temp_path, [{}] * data.shape[0])
-
-
-@pytest.mark.filterwarnings("ignore:AFMImageStack.apply:FutureWarning")
-def test_pipeline_eq_apply_simple_filter():
-    """Test that a simple filter applied directly matches the pipeline output."""
-    stack1 = make_toy_stack()
-    # Direct apply
-    out1 = stack1.apply(["remove_plane"])
-
-    # Pipeline apply
-    stack2 = make_toy_stack()
-    pipeline = ProcessingPipeline(stack2)
-    pipeline.add_filter("remove_plane")
-    out2 = pipeline.run()
-
-    assert np.allclose(out1, out2)
-    # Ensure 'raw' snapshot exists in processed
-    assert "raw" in stack2.processed
-    assert "step_1_remove_plane" in stack2.processed
 
 
 def test_pipeline_invalid_step_raises():
@@ -925,3 +907,108 @@ def test_handle_stack_edit_step_invalid_return(toy_stack, monkeypatch):
             step_record={},
             kwargs={},
         )
+
+
+def test_snapshot_raw_and_step_results(monkeypatch):
+    """The raw data is kept, and each step's result is stored under its own key."""
+    data = np.ones((2, 2, 2))
+    stack = AFMImageStack(
+        data=data.copy(),
+        pixel_size_nm=1.0,
+        channel="ch",
+        file_path=".",
+        frame_metadata=[{}, {}],
+    )
+
+    # Define a trivial processing function that doubles every pixel
+    def double(arr, **kwargs):
+        return arr * 2
+
+    # Monkeypatch the FILTER_MAP to include our custom filter
+    monkeypatch.setitem(afm_stack.FILTER_MAP, "doubled", double)
+    monkeypatch.setitem(afm_stack.FILTER_MAP, "quadrupled", double)
+
+    ProcessingPipeline(stack).add_filter("doubled").add_filter("quadrupled").run()
+    np.testing.assert_array_equal(stack.processed["raw"], data)
+    np.testing.assert_array_equal(stack.processed["step_1_doubled"], data * 2)
+    np.testing.assert_array_equal(stack.processed["step_2_quadrupled"], data * 4)
+    np.testing.assert_array_equal(stack.data, data * 4)
+
+
+@pytest.mark.parametrize("step_type", ["video_filter", "video_plugin"])
+def test_video_step_runs_on_real_stack(monkeypatch, step_type):
+    """A video filter or video plugin gets the whole stack and its result is stored."""
+    data = np.ones((2, 3, 3))
+    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 2)
+
+    def fake_video_step(arr, **kwargs):
+        return arr * 5
+
+    monkeypatch.setattr(
+        stack, "_resolve_step", lambda step: (step_type, fake_video_step)
+    )
+
+    result = ProcessingPipeline(stack).add_filter("my_video_step").run()
+
+    np.testing.assert_array_equal(result, data * 5)
+    np.testing.assert_array_equal(stack.processed["step_1_my_video_step"], data * 5)
+
+
+def test_processing_stack_edit(monkeypatch):
+    """A custom stack edit returns indices, and the pipeline drops those frames."""
+    data = np.ones((4, 3, 3))
+    stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 4)
+
+    # Stack edits other than drop_frames return the indices of the frames to drop
+    def fake_edit(arr, **kwargs):
+        return [2, 3]
+
+    real_resolve = stack._resolve_step  # drop_frames is still looked up for real
+    monkeypatch.setattr(
+        stack,
+        "_resolve_step",
+        lambda step: (
+            ("stack_edit", fake_edit) if step == "drop_custom" else real_resolve(step)
+        ),
+    )
+
+    out = ProcessingPipeline(stack).add_filter("drop_custom").run()
+
+    # Assertions
+    assert out.shape == (2, 3, 3)
+    assert stack.data.shape == (2, 3, 3)
+    assert len(stack.frame_metadata) == 2  # metadata kept in sync
+    assert "step_1_drop_frames" in stack.processed  # stored as the delegated edit
+    assert (
+        stack.state_backups["frame_metadata_before_edit"] == [{"timestamp": None}] * 4
+    )
+
+
+@patch("playnano.afm_stack.MASK_MAP", {"mask_dummy": lambda frame, **kwargs: frame > 0})
+@patch(
+    "playnano.afm_stack.FILTER_MAP", {"filter_dummy": lambda frame, **kwargs: frame + 2}
+)
+def test_clear_mask_filter_sequence(monkeypatch):
+    """Test 'clear' step resets mask, 'mask' sets new mask, 'filter' applies it."""
+    arr = np.ones((2, 3, 3))
+    stack = AFMImageStack(arr.copy(), 1.0, "h", ".", [{}] * 2)
+
+    # Spy on private methods
+    with (
+        patch.object(
+            stack, "_execute_mask_step", wraps=stack._execute_mask_step
+        ) as mock_mask,
+        patch.object(
+            stack, "_execute_filter_step", wraps=stack._execute_filter_step
+        ) as mock_filter,
+    ):
+        ppipe = ProcessingPipeline(stack)
+        ppipe.add_filter("clear").add_filter("mask_dummy").add_filter("filter_dummy")
+        result = ppipe.run()
+
+        assert mock_mask.called
+        assert mock_filter.called
+
+        # Output should reflect +2 applied to all (from dummy filter)
+        np.testing.assert_array_equal(result, arr + 2)
+        assert "step_3_filter_dummy" in stack.processed
