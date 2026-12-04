@@ -72,6 +72,38 @@ and export modules can read from ``stack.frame_metadata[i]["timestamp"]``,
 ``stack.acquisition["bidirectional"]``, and so on without branching on
 format.
 
+.. _citing-playnano:
+
+Citing playNano
+---------------
+
+If you use **playNano** in academic work, please cite it using its Zenodo DOI:
+
+    Rollins, D. E. (2026). *playNano: Reproducible Processing and Analysis of
+    High-Speed AFM Videos* [Computer software]. Zenodo.
+    https://doi.org/10.5281/zenodo.24354757
+
+This DOI always resolves to the latest release. For reproducibility, cite the
+version you used: each release has its own DOI, listed on the
+`Zenodo page <https://doi.org/10.5281/zenodo.24354757>`_, and
+``playnano --version`` shows which version is installed. The same details are in
+`CITATION.cff <https://github.com/derollins/playNano/blob/main/CITATION.cff>`_,
+which GitHub's "Cite this repository" button uses.
+
+.. code-block:: bibtex
+
+   @software{rollins2026playnano,
+     author    = {Rollins, Daniel E.},
+     title     = {playNano: Reproducible Processing and Analysis of High-Speed AFM Videos},
+     year      = {2026},
+     publisher = {Zenodo},
+     doi       = {10.5281/zenodo.24354757},
+     url       = {https://doi.org/10.5281/zenodo.24354757}
+   }
+
+A paper describing playNano is in preparation; once it is published, please cite
+it as well.
+
 ----
 
 Next Steps
