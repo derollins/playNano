@@ -22,6 +22,7 @@ Quick links
 -----------
 
 - :doc:`introduction` - overview of playNano's motivation, design, and core workflow
+- :ref:`citing-playnano` - how to cite playNano in academic work
 - :doc:`installation` - how to install playNano (pip / conda)
 - :doc:`quickstart` - five-minute example: open a file, apply a filter, export a GIF
 - :doc:`cli` - full command-line reference and examples

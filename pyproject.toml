@@ -60,12 +60,17 @@ keywords = [
   "FAIR data",
   "reproducible research",
   "provenance",
+  "interoperability",
+  "open formats",
 
-  # File formats
+  # File formats (read)
   "ASD",
   "JPK",
   "ARIS",
   "Bruker SPM",
+  # File formats (written)
+  "OME-TIFF",
+  "HDF5",
 
   # Target users
   "materials science",

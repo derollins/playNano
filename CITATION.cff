@@ -2,7 +2,7 @@
 # Visit https://bit.ly/cffinit to generate yours today!
 
 cff-version: 1.2.0
-title: 'playNano: AFM Video Reader and Analysis Toolkit'
+title: 'playNano: Reproducible Processing and Analysis of High-Speed AFM Videos'
 message: >-
   If you use playNano in your research, please cite it using
   the following metadata.
@@ -13,16 +13,25 @@ authors:
     affiliation: University of Leeds
     orcid: 'https://orcid.org/0009-0008-5324-7679'
 repository-code: 'https://github.com/derollins/playNano'
-url: 'https://derollins.github.io/playNano/'
+url: 'https://derollins.github.io/playNano/main/'
 doi: 10.5281/zenodo.24354757
 abstract: >-
-  playNano is an open-source toolkit for reading,
-  processing, and analyzing AFM video data.
+  playNano is an open-source Python toolkit for loading,
+  processing, analysing and exporting high-speed AFM (HS-AFM)
+  videos: flattening, drift correction, feature detection and
+  tracking. Every processing and analysis step is recorded with
+  its parameters and version, so results can be reproduced.
 keywords:
   - AFM
   - atomic force microscopy
   - high-speed AFM
+  - HS-AFM
   - image analysis
+  - image processing
+  - particle tracking
+  - provenance
+  - reproducibility
+  - reproducible research
   - nanoscience
 license: GPL-3.0-or-later
 version: 0.5.5
@@ -33,7 +42,7 @@ preferred-citation:
     - family-names: Rollins
       given-names: Daniel E.
       orcid: 'https://orcid.org/0009-0008-5324-7679'
-  title: 'playNano: AFM Video Reader and Analysis Toolkit'
+  title: 'playNano: Reproducible Processing and Analysis of High-Speed AFM Videos'
   year: 2026
   doi: 10.5281/zenodo.24354757
   url: 'https://github.com/derollins/playNano'

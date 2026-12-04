@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD033 -->
-# 📽️ playNano
+# ▶️ playNano
 
 <!-- markdownlint-disable MD013 -->
 <div align="center">
@@ -10,7 +10,7 @@
 </div>
 <!-- markdownlint-enable MD013 -->
 
-## AFM processing and analysis platform for high-speed AFM videos and time-series
+## Reproducible processing and analysis of high-speed AFM videos and time-series
 
 <div align="center">
 
@@ -30,7 +30,7 @@
 
 </div>
 
-**playNano** is a Python tool for loading, filtering, visualising, and exporting time-series AFM data,
+**playNano** is a Python toolkit for loading, processing, analysing and exporting time-series AFM data,
 such as high-speed AFM (HS-AFM) videos. It supports interactive playback, flexible processing pipelines,
 and provenance-aware analysis tracking, and export in multiple formats, including OME-TIFF, NPZ (NumPy zipped archive),
 HDF5 bundles, and animated videos and GIFs.
@@ -219,8 +219,8 @@ This project is licensed under the [GNU General Public License v3.0 (GPLv3)](htt
 
 If you use **playNano** in academic work, please cite it using its Zenodo DOI:
 
-> Rollins, D. E. (2026). *playNano: AFM Video Reader and Analysis Toolkit* [Computer software]. Zenodo.
-> <https://doi.org/10.5281/zenodo.24354757>
+> Rollins, D. E. (2026). *playNano: Reproducible Processing and Analysis of High-Speed AFM Videos*
+> [Computer software]. Zenodo. <https://doi.org/10.5281/zenodo.24354757>
 
 This DOI always resolves to the latest release. For reproducibility, cite the version you used: each release has its
 own DOI, listed on the [Zenodo page](https://doi.org/10.5281/zenodo.24354757), and `playnano --version` shows which
@@ -233,7 +233,7 @@ repository" button uses.
 ```bibtex
 @software{rollins2026playnano,
   author    = {Rollins, Daniel E.},
-  title     = {playNano: AFM Video Reader and Analysis Toolkit},
+  title     = {playNano: Reproducible Processing and Analysis of High-Speed AFM Videos},
   year      = {2026},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.24354757},

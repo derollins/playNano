@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The README's citation gives the Zenodo DOI.** It asked people to cite the GitHub URL, its BibTeX had no DOI,
-  and its title differed from `CITATION.cff`. It now gives the DOI, the title from `CITATION.cff`, a `@software`
-  BibTeX entry, and explains how to cite the version used.
+  and its title differed from `CITATION.cff`. It now gives the DOI, the same title as `CITATION.cff`, a `@software`
+  BibTeX entry, and explains how to cite the version used. The docs have the same citation, in a new
+  "Citing playNano" section of the introduction, linked from the home page.
 - **Failed processing steps are no longer recorded as successful (changes results).** A step that raised an
   error was skipped: its input was returned unchanged and provenance recorded the step, with its parameters, as if
   it had run. For example, `align_frames` with `reference_frame=99` on a 6-frame stack left the data unchanged
@@ -51,10 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **New citation title: "playNano: Reproducible Processing and Analysis of High-Speed AFM Videos"** (was
+  "playNano: AFM Video Reader and Analysis Toolkit"), in `CITATION.cff` and the README. Zenodo takes it from
+  `CITATION.cff` from this release on; earlier versions keep the old title. The `CITATION.cff` abstract and
+  keywords now describe what playNano does, and its URL points to the `/main/` docs.
 - **Shorter README.** Installation, colormaps and the bundled fonts are summarised in a few lines, with links to
   the installation guide (written for beginners, including how to create a virtual environment) and the
   colormaps page for the details.
-- **Package metadata and documentation links.** The PyPI description, keywords and classifiers
+- **Package metadata and documentation links.** The PyPI description, keywords (now including the file formats
+  read and written, interoperability and provenance) and classifiers
   (`Development Status :: 4 - Beta`, `Topic :: Scientific/Engineering` and its Image Processing,
   Physics, Bio-Informatics and Visualization subtopics) describe what playNano does, and the
   documentation links in `pyproject.toml` and the README go to `/main/`. The documentation site's
