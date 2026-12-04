@@ -43,7 +43,7 @@ Learn more about the motivation, design, and structure of playNano in the [Intro
 
 Use it from Python, the command line or an interactive viewer: see [Quickstart](#-quickstart).
 
-This project requires Python 3.10 - 3.13 and is in development. If you find any issues, please open an issue at:
+This project is in development. If you find any issues, please open an issue at:
 <https://github.com/derollins/playNano/issues>
 
 Questions? Email: <d.e.rollins@leeds.ac.uk>
@@ -64,37 +64,24 @@ Full documentation: <https://derollins.github.io/playNano/main/>
 - 📏 **Analysis pipeline** — runs detection, clustering, and tracking with reproducible outputs.
 - 📩 **Flexible exports** — save data to OME-TIFF, NPZ, HDF5, and annotated videos as GIF, MP4, AVI or a folder
   of PNG files.
-- 🎨 **Optimised colormaps** — new perceptually uniform colourmaps for clear and artifact free visualisation, alongside
+- 🎨 **Optimised colormaps** — new colourmaps with steadily increasing lightness for clear, artefact-free images, alongside
   traditional AFM colour maps and `matplotlib` defaults.
 - 🔌 **Extensible design** — add your own filters or analysis modules as plugins.
 
 ---
 
-## 📦 Installation and Dependencies
+## 📦 Installation
 
-**Python compatibility:** 3.10 – 3.13
-
-It is recommended to use a virtual environment such as conda to isolate the installation. There
-are instructions on how to do this in the docs: [Installation](https://derollins.github.io/playNano/main/installation.html)
-
-If you have [Anaconda](https://anaconda.org/) or [miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install)
-installed, open the terminal (or Anaconda PowerShell Prompt on Windows) and create and activate
-a new virtual environment.
-
- ```bash
- conda create -n playnano_env python=3.11 # Create a new virtual environment with Python 3.11
- conda activate playnano_env  # Activate the virtual environment
- ```
-
-The simplest way to install **playNano** is through PyPI using the command:
+playNano needs Python 3.10–3.13 and is installed from PyPI:
 
 ```bash
 pip install playnano
 ```
 
-More information on installation is available in the documentation: <https://derollins.github.io/playNano/main/installation.html>
-
-For development setup see [CONTRIBUTING.md](CONTRIBUTING.md).
+Installing it in a virtual environment is recommended. New to Python? The
+[installation guide](https://derollins.github.io/playNano/main/installation.html) is written for beginners:
+it shows how to create a virtual environment (with conda or venv) and install playNano step by step. For a
+development setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 🚀 Quickstart
 
@@ -167,21 +154,17 @@ See the full docs for the complete [CLI reference](https://derollins.github.io/p
 
 ## 🎨 Optimised Colormaps
 
-**playNano** features new perceptually linear colormaps designed to eliminate the "black plateau" and "banding" found in
-traditional AFM visualisation. The default, `afm_brown`, uses monotonically increasing luminance to resolve fine substrate
-detail and ensure visual stability in HS-AFM videos, preventing the "flicker" artifacts caused by non-linear lightness
-discontinuities, while retaining the classic orange-brown AFM character. The package also includes `playnano_gold`, a
-monotone-lightness high-contrast colormap spanning the full luminance range (L* 0–100) for complex, feature-rich samples,
-and `classic_afm`, a non-linear map replicating the common brown AFM colormap for continuity with existing workflows.
+playNano adds `afm_brown` (the default), a perceptually uniform AFM colormap that avoids the dark plateau and flicker
+of traditional AFM colour maps; `playnano_gold`, a high-contrast map optomised for HS-AFM whose lightness rises steadily
+from black to white; and `classic_afm` which replicates traditional AFM colormaps for continuity.
+All are registered as `matplotlib` colormaps on import. See [Colormaps](https://derollins.github.io/playNano/main/colormaps.html)
+for why they were designed and how they compare.
 
 <!-- markdownlint-disable MD013 -->
 <p align="center">
   <img src="https://raw.githubusercontent.com/derollins/playNano/main/docs/images/native_colormaps.png" alt="playNano native colormaps" width="400" />
 </p>
 <!-- markdownlint-enable MD013 -->
-
-All three colormaps are registered globally on import as `matplotlib` cmaps, making them available across the entire
-toolkit and in your own scripts alongside built-in options such as `afmhot` and `viridis`.
 
 ## 📒 Notebooks
 
@@ -200,6 +183,21 @@ notebooks allow the user to experiment with using **playNano** programmatically 
 pipelines interactively and with rapid feedback on the parameters that may need adjusting in order to process
 a high-speed dataset.
 
+## 🔌 Available Plugins
+
+Installed in the same environment as playNano, these packages add processing steps (and analysis modules) that
+appear alongside the built-in ones:
+
+- **[pnanolocz](https://github.com/derollins/Python-Nanolocz-Library)** (`pip install pnanolocz`): the NanoLocz
+  levelling and automatic levelling routines in Python (`pnanolocz_level`, `pnanolocz_level_auto`).
+- **[afmlevel](https://github.com/mayatek1/afMLevel)** (`pip install afmlevel`): machine-learning AFM levelling
+  (`level_ml_bg`, `level_ml_mask`, `level_ml_bg_single`).
+- **[playNano-plugins](https://github.com/derollins/playNano-plugins)**
+  (`pip install git+https://github.com/derollins/playNano-plugins`): extra filters and analysis modules, such as
+  `topostats_filter` and `particle_boundary_size`.
+
+To write your own, see [Plugins](https://derollins.github.io/playNano/main/processing.html#plugins).
+
 ## 🤝 Contributing
 
 Contributions are welcome — bug reports, new features, processing plugins, and analysis modules.
@@ -209,30 +207,9 @@ on how to contribute analysis modules and processing plugins either directly or 
 
 ## 🔗 Related Software
 
-These are some software packages that have helped and inspired this project:
-
-### [TopoStats](https://github.com/AFM-SPM/TopoStats)
-
-A general AFM image processing programme written in Python that batch processes AFM images.
-TopoStats is able to flatten raw AFM images, mask objects and provides advanced analysis tools
-including U-net based masking.
-
-### [AFMReader](https://github.com/AFM-SPM/AFMReader)
-
-Spun out of TopoStats, AFMReader is a Python library for loading a variety of AFM file formats. It returns
-each image as a NumPy array with the planar pixel-to-nanometre conversion factor. Within playNano this
-library is used to open `.asd` files and the folder-based AFM video formats (`.jpk`, `.spm`).
-
-### [NanoLocz](https://github.com/George-R-Heath/NanoLocz)
-
-A free MATLAB app with an interactive GUI that is able to load, process and analyse AFM images and
-high-speed AFM videos. Featuring mask analysis, particle detection and tracking, it also
-integrates Localization AFM [(L-AFM)](https://www.nature.com/articles/s41586-021-03551-x).
-
-NOW AVAILABLE: The masking, levelling and auto levelling routines rewritten in Python can be found
-here: [Python-NanoLocz-Library](https://github.com/derollins/Python-Nanolocz-Library).
-This project also contains playNano entry points so can be used directly when installed in the same
-environment as playNano.
+playNano builds on and was inspired by [AFMReader](https://github.com/AFM-SPM/AFMReader) (used to read `.asd`,
+`.jpk` and `.spm` files) [NanoLocz](https://github.com/George-R-Heath/NanoLocz) and [TopoStats](https://github.com/AFM-SPM/TopoStats).
+See [Related software](https://derollins.github.io/playNano/main/related-software.html) for what each one does.
 
 ## 📜 License
 
@@ -240,20 +217,27 @@ This project is licensed under the [GNU General Public License v3.0 (GPLv3)](htt
 
 ## 📖 Citing playNano
 
-If you use **playNano** in academic work, please cite it as:
+If you use **playNano** in academic work, please cite it using its Zenodo DOI:
 
-> Rollins, D. E. (2026). *playNano: AFM Video Processing and Analysis Toolkit.*
-> GitHub repository: <https://github.com/derollins/playNano>
+> Rollins, D. E. (2026). *playNano: AFM Video Reader and Analysis Toolkit* [Computer software]. Zenodo.
+> <https://doi.org/10.5281/zenodo.24354757>
+
+This DOI always resolves to the latest release. For reproducibility, cite the version you used: each release has its
+own DOI, listed on the [Zenodo page](https://doi.org/10.5281/zenodo.24354757), and `playnano --version` shows which
+version is installed. The citation details are also in [CITATION.cff](CITATION.cff), which GitHub's "Cite this
+repository" button uses.
 
 <details>
 <summary>Show BibTeX</summary>
 
 ```bibtex
-@misc{rollins2026playnano,
-  author = {Rollins, D. E.},
-  title  = {playNano: AFM Video Processing and Analysis Toolkit},
-  year   = {2026},
-  url    = {https://github.com/derollins/playNano}
+@software{rollins2026playnano,
+  author    = {Rollins, Daniel E.},
+  title     = {playNano: AFM Video Reader and Analysis Toolkit},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24354757},
+  url       = {https://doi.org/10.5281/zenodo.24354757}
 }
 ```
 
@@ -267,15 +251,6 @@ algorithms, and final behaviour were reviewed and validated by the author.
 
 ## Included Fonts
 
-This project bundles the following fonts:
-
-- **Steps Mono** by [Velvetyne Type Foundry](https://velvetyne.fr/fonts/steps-mono/),
-  licensed under the SIL Open Font License 1.1.
-
-- **Basic** by [Eben Sorkin](https://github.com/EbenSorkin),
-  licensed under the SIL Open Font License 1.1.
-
-Full license texts and attribution are provided in:
-
-- `src/playnano/resources/fonts/Steps-Mono/LICENSE.txt`
-- `src/playnano/resources/fonts/basic/LICENSE.txt`
+playNano bundles **Steps Mono** by [Velvetyne Type Foundry](https://velvetyne.fr/fonts/steps-mono/) and **Basic** by
+[Eben Sorkin](https://github.com/EbenSorkin), both under the SIL Open Font License 1.1; the licence texts are in
+`src/playnano/resources/fonts/`.
