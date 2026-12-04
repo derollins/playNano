@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from playnano.errors import ProcessingError
 from playnano.processing import (
     filters,
     mask_generators,
@@ -35,6 +36,109 @@ VIDEO_FILTER_MAP = video_processing.register_video_processing()
 STACK_EDIT_MAP = stack_edit.register_stack_edit_processing()
 
 logger = logging.getLogger(__name__)
+
+
+def masked_variant(step_name: str, mask: np.ndarray | None) -> callable | None:
+    """
+    Return the masked version of a filter if it will be used, else None.
+
+    A filter step uses its masked version (from
+    :mod:`playnano.processing.masked_filters`) when a mask is active and the
+    filter has one; otherwise the filter runs on the whole frame.
+
+    Parameters
+    ----------
+    step_name : str
+        The filter's step name, for example ``"polynomial_flatten"``.
+    mask : numpy.ndarray or None
+        The active mask, or None.
+
+    Returns
+    -------
+    callable or None
+        The masked function, or None if the unmasked filter runs.
+    """
+    if mask is None:
+        return None
+    return MASK_FILTERS_MAP.get(step_name)
+
+
+def _checked_frame_output(
+    out, shape: tuple[int, int], label: str, i: int, *, mask: bool = False
+) -> np.ndarray:
+    """
+    Check a per-frame step's output for frame ``i`` and return it as an array.
+
+    Per-frame steps (2D filters, filter plugins and masks) must return a NumPy
+    array with the same shape as the frame they were given. Output that
+    :func:`numpy.asarray` converts to such an array (for example a nested list)
+    is accepted and converted.
+
+    Parameters
+    ----------
+    out : object
+        What the step returned for frame ``i``.
+    shape : tuple of int
+        The frame's shape ``(H, W)``.
+    label : str
+        Description of the step for the error message, for example
+        ``"Filter 'zero_mean'"``.
+    i : int
+        Frame index, for the error message.
+    mask : bool, optional
+        True for a mask step, whose output must be boolean. Filters must return
+        numbers (bool, integer or float). Default is False.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``out`` as an array.
+
+    Raises
+    ------
+    playnano.errors.ProcessingError
+        If ``out`` is None, cannot be converted to an array, has a different shape
+        from the frame, or has the wrong type of values. Without this check a step
+        returning ``None`` filled the frame with NaN (or False for a mask), and a
+        single number filled the whole frame with that number.
+
+    Notes
+    -----
+    Per-frame steps cannot change the frame size: every frame of a stack has the
+    same shape, and a different size would also need a different pixel size.
+    Steps that crop or resize frames are video processing steps, which receive
+    and return the whole stack.
+    """
+    expected = (
+        f"expected a NumPy {'boolean ' if mask else ''}array of shape {tuple(shape)}"
+    )
+    if out is None:
+        raise ProcessingError(f"{label} returned None for frame {i}; {expected}.")
+    try:
+        arr = np.asarray(out)
+    except (TypeError, ValueError) as e:
+        raise ProcessingError(
+            f"{label} returned {type(out).__name__} for frame {i}, which could not "
+            f"be converted to a NumPy array ({e}); {expected}."
+        ) from e
+    if arr.shape != tuple(shape):
+        hint = (
+            " Per-frame steps cannot change the frame size; use a video processing "
+            "step to crop or resize frames."
+            if arr.ndim == 2
+            else ""
+        )
+        raise ProcessingError(
+            f"{label} returned an array of shape {arr.shape} for frame {i}; "
+            f"{expected}.{hint}"
+        )
+    allowed = "b" if mask else "biuf"
+    if arr.dtype.kind not in allowed:
+        raise ProcessingError(
+            f"{label} returned an array of {arr.dtype} for frame {i}; {expected} "
+            f"of {'booleans' if mask else 'numbers'}."
+        )
+    return arr
 
 
 class AFMImageStack:
@@ -326,7 +430,9 @@ class AFMImageStack:
         Parameters
         ----------
         mask_fn : callable
-            Function taking a 2D array (frame) and returning a boolean 2D mask.
+            Function taking a 2D NumPy array (the frame) and keyword arguments, and
+            returning a boolean NumPy array of the same shape (True marks
+            foreground).
         arr : np.ndarray
             3D array of shape (n_frames, H, W) to mask.
         **kwargs
@@ -335,28 +441,26 @@ class AFMImageStack:
         Returns
         -------
         np.ndarray
-            Boolean array of shape (n_frames, H, W). If mask_fn fails on a frame,
-            that frame's mask is all False (and an error is logged).
+            Boolean array of shape (n_frames, H, W).
+
+        Raises
+        ------
+        playnano.errors.ProcessingError
+            If ``mask_fn`` raises on a frame, or does not return a boolean array of
+            the frame's shape (see :func:`_checked_frame_output`). The message names
+            the frame; the original error is the exception's ``__cause__``.
         """
+        name = getattr(mask_fn, "__name__", repr(mask_fn))
         n_frames, H, W = arr.shape
         new_mask = np.zeros((n_frames, H, W), dtype=bool)
         for i in range(n_frames):
             try:
-                # First, attempt to call with kwargs
-                new_mask[i] = mask_fn(arr[i], **kwargs)
-            except TypeError:
-                try:
-                    new_mask[i] = mask_fn(arr[i])
-                except Exception as e:
-                    logger.error(
-                        f"Mask generator '{mask_fn.__name__}' failed on frame {i}: {e}"
-                    )  # noqa
-                    new_mask[i] = np.zeros((H, W), dtype=bool)
+                out = mask_fn(arr[i], **kwargs)
             except Exception as e:
-                logger.error(
-                    f"Mask generator '{mask_fn.__name__}' failed on frame {i}: {e}"
-                )  # noqa
-                new_mask[i] = np.zeros((H, W), dtype=bool)
+                raise ProcessingError(f"Mask '{name}' failed on frame {i}: {e}") from e
+            new_mask[i] = _checked_frame_output(
+                out, (H, W), f"Mask '{name}'", i, mask=True
+            )
         return new_mask
 
     def _execute_filter_step(
@@ -376,7 +480,11 @@ class AFMImageStack:
         Parameters
         ----------
         filter_fn : callable
-            Function taking a 2D array (and optionally mask) and returning a 2D array.
+            Function taking a 2D NumPy array (the frame) and keyword arguments, and
+            returning a NumPy array of numbers with the same shape. Output that
+            :func:`numpy.asarray` converts to such an array is accepted. A filter
+            cannot change the frame size; cropping and resizing are video
+            processing steps.
         arr : np.ndarray
             3D array of shape (n_frames, H, W) to filter.
         mask : np.ndarray or None
@@ -389,50 +497,43 @@ class AFMImageStack:
         Returns
         -------
         np.ndarray
-            New 3D array of same shape as arr. If filtering fails on a frame,
-            original frame is kept (and a warning/error is logged).
+            New 3D array of same shape as arr.
+
+        Raises
+        ------
+        playnano.errors.ProcessingError
+            If the filter raises on a frame, or does not return an array of numbers
+            with the frame's shape (for example ``None``; see
+            :func:`_checked_frame_output`). The message names the frame; the
+            original error is the exception's ``__cause__``.
         """
-        n_frames, _, _ = arr.shape
+        n_frames, H, W = arr.shape
         # Filters return float; an integer or bool output array would truncate
         # their results.
         out_dtype = arr.dtype if np.issubdtype(arr.dtype, np.floating) else np.float64
         new_arr = np.zeros(arr.shape, dtype=out_dtype)
 
-        if mask is not None and step_name in MASK_FILTERS_MAP:
+        masked_fn = masked_variant(step_name, mask)
+        if masked_fn is not None:
             logger.debug(f"Mask present and masked {step_name} filter selected.")
-            masked_fn = MASK_FILTERS_MAP[step_name]
-            for i in range(n_frames):
-                try:
-                    new_arr[i] = masked_fn(arr[i], mask[i], **kwargs)
-                except TypeError:
-                    try:
-                        new_arr[i] = masked_fn(arr[i], mask[i])
-                    except Exception as e:
-                        logger.error(
-                            f"Masked filter '{step_name}' failed on frame {i}: {e}"
-                        )
-                        new_arr[i] = arr[i]
-                except Exception as e:
-                    logger.error(
-                        f"Masked filter '{step_name}' failed on frame {i}: {e}"
-                    )
-                    new_arr[i] = arr[i]
+            label = f"Masked filter '{step_name}'"
+
+            def filter_frame(i):
+                return masked_fn(arr[i], mask[i], **kwargs)
+
         else:
             logger.debug(f"{step_name} filter applied without mask.")
-            for i in range(n_frames):
-                try:
-                    new_arr[i] = filter_fn(arr[i], **kwargs)
-                except TypeError:
-                    try:
-                        new_arr[i] = filter_fn(arr[i])
-                    except Exception as e:
-                        logger.warning(
-                            f"Filter '{step_name}' failed on frame {i}: {e}"
-                        )  # noqa
-                        new_arr[i] = arr[i]
-                except Exception as e:
-                    logger.warning(f"Filter '{step_name}' failed on frame {i}: {e}")
-                    new_arr[i] = arr[i]
+            label = f"Filter '{step_name}'"
+
+            def filter_frame(i):
+                return filter_fn(arr[i], **kwargs)
+
+        for i in range(n_frames):
+            try:
+                out = filter_frame(i)
+            except Exception as e:
+                raise ProcessingError(f"{label} failed on frame {i}: {e}") from e
+            new_arr[i] = _checked_frame_output(out, (H, W), label, i)
         return new_arr
 
     def _execute_video_processing_step(
@@ -441,19 +542,24 @@ class AFMImageStack:
         """
         Execute a video processing function on a full image stack.
 
-        This method applies a given callable to a 3D array representing
-        an image stack of shape ``(n_frames, height, width)``. It safely
-        handles errors by catching exceptions and returning the original
-        array if the function fails.
+        This method applies a given callable to a 3D array representing an image
+        stack of shape ``(n_frames, height, width)``. If the callable raises an
+        error, it is raised again as :class:`~playnano.errors.ProcessingError`
+        naming the step, so the pipeline stops rather than recording a step that
+        did not run.
 
         Parameters
         ----------
         video_fn : callable
-            A function that accepts a 3D NumPy array and optionally keyword arguments,
-            and returns a new 3D array of processed frames. The callable should have
-            a signature such as:
+            A function that accepts a 3D NumPy array ``(n_frames, height, width)``
+            and keyword arguments, and returns a 3D NumPy array with the same number
+            of frames, or a tuple of that array and a metadata dict:
 
             ``video_fn(arr: np.ndarray, **kwargs) -> np.ndarray``
+
+            The height and width may change (for example when cropping); the
+            number of frames may not (removing frames is a stack edit). The output
+            is checked by the processing pipeline.
         arr : np.ndarray
             Input 3D image stack with shape ``(n_frames, height, width)``.
         **kwargs : dict, optional
@@ -461,33 +567,31 @@ class AFMImageStack:
 
         Returns
         -------
-        np.ndarray
-            Processed 3D image stack. If ``video_fn`` raises an exception,
-            the original array ``arr`` is returned unchanged.
+        np.ndarray or tuple
+            Whatever ``video_fn`` returns.
+
+        Raises
+        ------
+        playnano.errors.ProcessingError
+            If ``video_fn`` raises; the original error is the exception's
+            ``__cause__``.
 
         Notes
         -----
-        - This method is typically used internally by the processing pipeline
-        to apply a uniform operation (e.g., flattening, filtering,
-        background subtraction) to all frames in a video stack.
-        - If the provided function does not accept keyword arguments, the method
-        will attempt to call it without them before failing.
-        - All errors are logged via the module logger with the name of the
-        failing function.
+        - This method is used by the processing pipeline to apply operations that
+          need the whole stack, such as frame alignment, cropping and temporal
+          filters.
+        - ``video_fn`` is called once, with the keyword arguments given. The
+          pipeline has already checked them against its signature when the step
+          was added.
+        - The output is not checked here: the pipeline checks it (see
+          ``playnano.processing.pipeline._checked_video_output``).
         """
+        name = getattr(video_fn, "__name__", repr(video_fn))
         try:
             return video_fn(arr, **kwargs)
-        except TypeError:
-            try:
-                return video_fn(arr)
-            except Exception as e:
-                logger.warning(
-                    f"Video processing step '{video_fn.__name__}' failed: {e}"
-                )
-                return arr
         except Exception as e:
-            logger.warning(f"Video processing step '{video_fn.__name__}' failed: {e}")
-            return arr
+            raise ProcessingError(f"Video processing step '{name}' failed: {e}") from e
 
     def _execute_stack_edit_step(self, fn, arr: np.ndarray, **kwargs) -> np.ndarray:
         """

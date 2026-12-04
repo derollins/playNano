@@ -604,27 +604,20 @@ def test_skip_empty_vals(monkeypatch):
     # If we reach here without error, line `if vals.size == 0: continue` was executed
     assert "features_per_frame" in result
 
+
+def test_feature_detection_wrong_mask_argument_raises():
+    """A mask argument the mask function rejects raises, not silently dropped."""
+
     class DummyStack:
-        def __init__(self, data):
-            self.data = data
+        data = np.ones((1, 4, 4))
 
         def time_for_frame(self, i):
             return i
 
-    data = np.ones((1, 2, 2))
-    stack = DummyStack(data)
-    fd = FeatureDetectionModule()
-
-    # Define a mask_fn that raises TypeError when called with kwargs,
-    # but works when called with only the frame.
-    def mask_fn(frame, **kwargs):
-        if kwargs:
-            raise TypeError("forced error")
-        return frame > 0
-
-    result = fd.run(stack, mask_fn=mask_fn, some_kwarg=123)
-    assert "features_per_frame" in result
-    # Just check that fallback call happened and mask computed successfully
+    with pytest.raises(TypeError, match="thresold"):
+        FeatureDetectionModule().run(
+            DummyStack(), mask_fn="mask_threshold", thresold=0.5
+        )
 
 
 def test_zero_frames_stack():

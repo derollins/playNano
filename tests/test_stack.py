@@ -12,6 +12,7 @@ import pytest
 
 import playnano.afm_stack as afm_stack_module
 from playnano.afm_stack import AFMImageStack, normalise_timestamps
+from playnano.errors import ProcessingError
 from playnano.processing.pipeline import ProcessingPipeline
 from playnano.utils.io_utils import build_frame_metadata
 
@@ -309,6 +310,10 @@ class DummyStack:
         self.frame_metadata = [{"frame": i} for i in range(3)]
         self.state_backups = {}
 
+    def _execute_mask_step(self, mask_fn, arr, **kwargs):
+        """Execute a mask step using AFMImageStack's implementation."""
+        return AFMImageStack._execute_mask_step(self, mask_fn, arr, **kwargs)
+
     def _execute_filter_step(self, filter_fn, arr, mask, step_name, **kwargs):
         """Execute a filter step using AFMImageStack's implementation."""
         return AFMImageStack._execute_filter_step(
@@ -337,8 +342,8 @@ def test_execute_video_processing_success():
     assert np.array_equal(result, arr * 2)
 
 
-def test_execute_video_processing_typeerror_then_success():
-    """Test fallback execution of video function w/o kwargs when TypeError raised."""
+def test_execute_video_processing_without_kwargs():
+    """A video function that takes no keyword arguments runs when none are given."""
     arr = np.ones((5, 10, 10))
 
     def video_fn(arr):
@@ -347,18 +352,6 @@ def test_execute_video_processing_typeerror_then_success():
     stack = DummyStack()
     result = stack._execute_video_processing_step(video_fn, arr)
     assert np.array_equal(result, arr * 3)
-
-
-def test_execute_video_processing_failure():
-    """Test original array is returned when the video function raises an exception."""
-    arr = np.ones((5, 10, 10))
-
-    def video_fn(arr, **kwargs):
-        raise ValueError("fail")
-
-    stack = DummyStack()
-    result = stack._execute_video_processing_step(video_fn, arr)
-    assert np.array_equal(result, arr)
 
 
 def test_execute_stack_edit_step_successful_edit():
@@ -400,31 +393,6 @@ def test_execute_stack_edit_step_metadata_mismatch():
         stack._execute_stack_edit_step(edit_fn, arr, indices_to_drop=[3, 4])
 
 
-def test_execute_video_processing_typeerror_then_fallback_failure():
-    """Test that original array is returned when both video_fn calls fail."""
-    arr = np.ones((5, 10, 10))
-
-    class DualFail:
-        def __init__(self):
-            self.called_with_kwargs = False
-
-        def __call__(self, arr, **kwargs):
-            if kwargs:
-                self.called_with_kwargs = True
-                raise TypeError("unexpected kwargs")
-            else:
-                raise ValueError("still fails")
-
-        @property
-        def __name__(self):
-            return "dual_fail"
-
-    stack = DummyStack()
-    video_fn = DualFail()
-    result = stack._execute_video_processing_step(video_fn, arr, unexpected_kwarg=True)
-    assert np.array_equal(result, arr)
-
-
 @pytest.fixture
 def arr_and_mask():
     """Fixture that returns a sample array and corresponding boolean mask."""
@@ -444,260 +412,12 @@ def test_masked_filter_success(arr_and_mask):
         assert masked_fn.call_count == 2
 
 
-def test_masked_filter_typeerror_fallback(arr_and_mask):
-    """Test fallback behavior when masked filter raises TypeError."""
-    arr, mask = arr_and_mask
-
-    def fail_on_kwargs(frame, m, **kwargs):  # noqa
-        raise TypeError("ignore kwargs")
-
-    fallback_fn = Mock(return_value=np.ones((3, 3)))
-    fallback_wrapper = Mock(
-        side_effect=[
-            TypeError("ignore"),
-            fallback_fn(arr[0], mask[0]),
-            fallback_fn(arr[1], mask[1]),
-        ]
-    )
-
-    with patch("playnano.cli.utils.MASK_FILTERS_MAP", {"dummy": fallback_wrapper}):
-        out = DummyStack()._execute_filter_step(None, arr, mask, "dummy", foo=42)
-        assert np.all(out == 1)
-
-
-def test_masked_filter_fallback_on_error(arr_and_mask):
-    """Test fallback to original array when masked filter raises an error."""
-    arr, mask = arr_and_mask
-
-    def always_fail(*args, **kwargs):
-        raise ValueError("bad frame")
-
-    with patch("playnano.cli.utils.MASK_FILTERS_MAP", {"dummy": always_fail}):
-        out = DummyStack()._execute_filter_step(None, arr, mask, "dummy")
-        assert np.all(out == arr)  # fallback to original
-
-
 def test_unmasked_filter_success(arr_and_mask):
     """Test successful application of an unmasked filter function."""
     arr, _ = arr_and_mask
     fn = Mock(return_value=np.full((3, 3), 7))
     out = DummyStack()._execute_filter_step(fn, arr, None, "noop")
     assert np.all(out == 7)
-
-
-def test_unmasked_filter_typeerror_fallback(arr_and_mask):
-    """Test fallback behavior when unmasked filter raises TypeError."""
-    arr, _ = arr_and_mask
-
-    def fail_kwargs(frame, **kwargs):
-        raise TypeError("bad kwargs")
-
-    fallback = Mock(return_value=np.ones((3, 3)))
-
-    wrapped = Mock(side_effect=[TypeError("bad"), fallback(arr[0]), fallback(arr[1])])
-    out = DummyStack()._execute_filter_step(wrapped, arr, None, "noop", bad=True)
-    assert np.all(out == 1)
-
-
-def test_unmasked_filter_fallback_on_error(arr_and_mask):
-    """Test fallback to original array when unmasked filter raises an error."""
-    arr, _ = arr_and_mask
-
-    def fail(frame, **kwargs):
-        raise RuntimeError("oops")
-
-    out = DummyStack()._execute_filter_step(fail, arr, None, "noop")
-    assert np.all(out == arr)
-
-
-def test_masked_filter_typeerror_then_exception(caplog, arr_and_mask):
-    """Test fallback & log when masked filter raises TypeError & another exception."""
-    arr, mask = arr_and_mask
-
-    # Raise TypeError first, then ValueError on second attempt
-    def faulty_fn(a, m):
-        if isinstance(m, np.ndarray) and m.shape == a.shape:
-            raise ValueError("Deliberate failure after fallback")
-        raise TypeError("Deliberate TypeError")
-
-    with patch("playnano.afm_stack.MASK_FILTERS_MAP", {"dummy": faulty_fn}):
-        with caplog.at_level(logging.ERROR):
-            out = DummyStack()._execute_filter_step(None, arr, mask, "dummy")
-
-    # Output should fallback to original array
-    assert np.all(out == arr)
-    # Logs should show fallback error message
-    assert "failed on frame 0" in caplog.text
-    assert "Deliberate failure after fallback" in caplog.text
-
-
-def test_masked_filter_general_exception(caplog, arr_and_mask):
-    """Test fallback and logging when masked filter raises a general exception."""
-    arr, mask = arr_and_mask
-
-    # Immediately raise some other exception
-    def faulty_fn(a, m):
-        raise RuntimeError("Immediate failure")
-
-    with patch("playnano.afm_stack.MASK_FILTERS_MAP", {"dummy": faulty_fn}):
-        with caplog.at_level(logging.ERROR):
-            out = DummyStack()._execute_filter_step(None, arr, mask, "dummy")
-
-    assert np.all(out == arr)
-    assert "Masked filter 'dummy' failed on frame 0" in caplog.text
-    assert "Immediate failure" in caplog.text
-
-
-def test_execute_filter_step_masked_fn_raises_inner_exception(monkeypatch, caplog):
-    """Verify errors logged and original frames returned when masked filter fails."""
-    # Setup dummy input data
-    n_frames, H, W = 2, 3, 3
-    arr = np.arange(n_frames * H * W).reshape((n_frames, H, W))
-    mask = np.ones_like(arr, dtype=bool)
-
-    call_count = {"count": 0}
-
-    def masked_fn_wrapper(frame, mask_arg, **kwargs):
-        if call_count["count"] == 0:
-            call_count["count"] += 1
-            raise TypeError("Expected TypeError with kwargs")
-        else:
-            raise ValueError("Expected ValueError without kwargs")
-
-    test_step_name = "test_step"
-    from playnano.afm_stack import MASK_FILTERS_MAP, AFMImageStack
-
-    MASK_FILTERS_MAP[test_step_name] = masked_fn_wrapper
-
-    class TestClass:
-        _execute_filter_step = AFMImageStack._execute_filter_step
-
-    obj = TestClass()
-
-    with caplog.at_level(logging.ERROR):
-        output = obj._execute_filter_step(
-            filter_fn=None,
-            arr=arr,
-            mask=mask,
-            step_name=test_step_name,
-        )
-
-    # --- Assertions ---
-
-    # 1. Check output shape and type
-    assert isinstance(output, np.ndarray)
-    assert output.shape == arr.shape
-
-    # 2. Because the masked filter fails, the output frames should equal original frames
-    #    (since the fallback copies original frame when filter fails)
-    for i in range(n_frames):
-        np.testing.assert_array_equal(output[i], arr[i])
-
-    # 3. Check that error logs contain the expected messages for each failed frame
-    error_logs = [
-        record.message for record in caplog.records if record.levelname == "ERROR"
-    ]  # noqa
-    expected_error_msg = f"Masked filter '{test_step_name}' failed on frame 0: Expected ValueError without kwargs"  # noqa
-    assert any(expected_error_msg in msg for msg in error_logs)
-
-    expected_error_msg_1 = f"Masked filter '{test_step_name}' failed on frame 1: Expected ValueError without kwargs"  # noqa
-    assert any(expected_error_msg_1 in msg for msg in error_logs)
-
-    # Cleanup test entry from MASK_FILTERS_MAP
-    del MASK_FILTERS_MAP[test_step_name]
-
-
-def test_execute_mask_step_direct_exception(caplog):
-    """Test _execute_mask_step logs error and returns False mask on direct exception."""
-    # Input: 2-frame dummy array
-    arr = np.ones((2, 3, 3))
-
-    # Define a mock mask_fn that raises ValueError immediately (not TypeError)
-    def faulty_mask_fn(frame, **kwargs):
-        raise ValueError("Direct failure with kwargs")
-
-    faulty_mask_fn.__name__ = "faulty_mask_fn"
-
-    # Dummy instance with _execute_mask_step
-    from playnano.afm_stack import AFMImageStack
-
-    class Dummy:
-        _execute_mask_step = AFMImageStack._execute_mask_step
-
-    obj = Dummy()
-
-    # Run the mask step
-    with caplog.at_level(logging.ERROR):
-        mask = obj._execute_mask_step(faulty_mask_fn, arr, kwarg1=True)
-
-    # Assert shape and type
-    assert isinstance(mask, np.ndarray)
-    assert mask.shape == arr.shape
-    assert not np.any(mask)  # all False since it failed
-
-    # Logs should reflect failure from the outer except block
-    errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR]
-    assert any(
-        "Mask generator 'faulty_mask_fn' failed on frame 0" in msg for msg in errors
-    )
-    assert any(
-        "Mask generator 'faulty_mask_fn' failed on frame 1" in msg for msg in errors
-    )
-
-
-def test_execute_mask_step_typeerror_then_failure(caplog):
-    """Test that execute_mask_step raises typeError and fails."""
-    # Input: a 3D array (2 frames, 3x3 each)
-    arr = np.ones((2, 3, 3))
-
-    # Create a mock mask_fn that raises:
-    # - TypeError when called with kwargs
-    # - ValueError when called without kwargs
-    call_state = {"calls": 0}
-
-    def mock_mask_fn(frame, **kwargs):
-        call_state["calls"] += 1
-        raise TypeError("Expected TypeError with kwargs")
-
-    def mock_mask_fn_no_kwargs(frame):
-        raise ValueError("Fails even without kwargs")
-
-    # Combined function to simulate both paths
-    def mock_mask_fn_combined(frame, **kwargs):
-        if kwargs:
-            raise TypeError("Expected TypeError with kwargs")
-        raise ValueError("Fails even without kwargs")
-
-    # Add __name__ to the mock function (used in logger)
-    mock_mask_fn_combined.__name__ = "mock_mask_fn_combined"
-
-    # Patch _execute_mask_step into a dummy class instance
-    from playnano.afm_stack import AFMImageStack
-
-    class Dummy:
-        _execute_mask_step = AFMImageStack._execute_mask_step
-
-    obj = Dummy()
-
-    with caplog.at_level(logging.ERROR):
-        mask = obj._execute_mask_step(mock_mask_fn_combined, arr, some_kwarg=True)
-
-    # Verify shape and type
-    assert isinstance(mask, np.ndarray)
-    assert mask.shape == arr.shape
-    assert mask.dtype == bool
-
-    # All values should be False since the function failed
-    assert not np.any(mask)
-
-    # Check logs contain expected error messages
-    errors = [rec.message for rec in caplog.records if rec.levelno == logging.ERROR]
-    assert any(
-        "Mask generator 'mock_mask_fn_combined' failed on frame 0" in e for e in errors
-    )
-    assert any(
-        "Mask generator 'mock_mask_fn_combined' failed on frame 1" in e for e in errors
-    )
 
 
 # --- Fixtures for AFMImageStack with time metadata ---
@@ -1118,3 +838,101 @@ def test_pipeline_finds_custom_step_attached_to_stack():
     before = stack.data.copy()
     ProcessingPipeline(stack).add_filter("add_ten").run()
     np.testing.assert_allclose(stack.data, before + 10.0)
+
+
+# --- Failed steps stop the run ---
+
+
+def test_video_step_failure_raises_with_cause():
+    """A failing video function raises ProcessingError naming it; the cause is kept."""
+    arr = np.ones((5, 10, 10))
+
+    def video_fn(arr, **kwargs):
+        raise ValueError("fail")
+
+    with pytest.raises(ProcessingError, match="'video_fn' failed: fail") as exc:
+        DummyStack()._execute_video_processing_step(video_fn, arr)
+    assert isinstance(exc.value.__cause__, ValueError)
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_filter_failure_names_the_frame(masked, arr_and_mask):
+    """A filter (or its masked version) failing on frame 1 raises, naming frame 1."""
+    arr, mask = arr_and_mask
+
+    def fails_on_second_frame(frame, *args, **kwargs):
+        if fails_on_second_frame.calls == 1:
+            raise RuntimeError("oops")
+        fails_on_second_frame.calls += 1
+        return frame
+
+    fails_on_second_frame.calls = 0
+    label = "Masked filter 'dummy'" if masked else "Filter 'dummy'"
+    with patch("playnano.afm_stack.MASK_FILTERS_MAP", {"dummy": fails_on_second_frame}):
+        with pytest.raises(ProcessingError, match=f"{label} failed on frame 1: oops"):
+            DummyStack()._execute_filter_step(
+                fails_on_second_frame, arr, mask if masked else None, "dummy"
+            )
+
+
+def test_type_error_inside_filter_is_not_retried(arr_and_mask):
+    """A TypeError raised inside a filter stops the run; the filter is called once."""
+    arr, _ = arr_and_mask
+    fn = Mock(side_effect=TypeError("bad"))
+    with pytest.raises(ProcessingError, match="bad"):
+        DummyStack()._execute_filter_step(fn, arr, None, "noop", bad=True)
+    fn.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "returned, message",
+    [
+        (None, "returned None for frame 0"),
+        (np.zeros((2, 2)), r"shape \(2, 2\) for frame 0.*cannot change the frame size"),
+        (5.0, r"shape \(\) for frame 0"),  # used to fill the whole frame with 5.0
+        (np.full((3, 3), "a"), "of <U1 for frame 0.*of numbers"),
+    ],
+)
+def test_filter_must_return_numbers_of_frame_shape(returned, message, arr_and_mask):
+    """None, a wrong shape, a single number or text from a filter raises."""
+    arr, _ = arr_and_mask
+    with pytest.raises(ProcessingError, match=message):
+        DummyStack()._execute_filter_step(
+            lambda frame, **k: returned, arr, None, "bad_output"
+        )
+
+
+def test_filter_output_convertible_to_array_is_accepted(arr_and_mask):
+    """A nested list of the frame's shape is converted with numpy.asarray."""
+    arr, _ = arr_and_mask
+    out = DummyStack()._execute_filter_step(
+        lambda frame, **k: [[2.0] * 3] * 3, arr, None, "list_output"
+    )
+    np.testing.assert_array_equal(out, np.full(arr.shape, 2.0))
+
+
+def test_mask_failure_raises_naming_the_frame():
+    """A failing mask function raises ProcessingError naming it and the frame."""
+    arr = np.ones((2, 3, 3))
+
+    def faulty_mask_fn(frame, **kwargs):
+        raise ValueError("Direct failure")
+
+    with pytest.raises(
+        ProcessingError, match="Mask 'faulty_mask_fn' failed on frame 0: Direct failure"
+    ):
+        DummyStack()._execute_mask_step(faulty_mask_fn, arr)
+
+
+def test_mask_returning_none_raises():
+    """A mask function returning None raises instead of giving an empty mask."""
+    arr = np.ones((2, 3, 3))
+    with pytest.raises(ProcessingError, match="returned None for frame 0"):
+        DummyStack()._execute_mask_step(lambda frame, **k: None, arr)
+
+
+def test_mask_must_be_boolean():
+    """A mask of numbers raises, rather than treating every non-zero as True."""
+    arr = np.ones((2, 3, 3))
+    with pytest.raises(ProcessingError, match="boolean array.*of booleans"):
+        DummyStack()._execute_mask_step(lambda frame, **k: frame * 0.5, arr)

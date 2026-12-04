@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
+  **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
+
 ### Removed
 
 - **`AFMImageStack.apply`**, deprecated in 0.5.5. Use `ProcessingPipeline`, which records provenance:
@@ -17,8 +22,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `AnalysisPipeline().run(stack, log_to=path)`, or `export_analysis_to_json(path, record)` with the record that
   `run()` returns (#148).
 
+### Fixed
+
+- **Failed processing steps are no longer recorded as successful (changes results).** A step that raised an
+  error was skipped: its input was returned unchanged and provenance recorded the step, with its parameters, as if
+  it had run. For example, `align_frames` with `reference_frame=99` on a 6-frame stack left the data unchanged
+  and was recorded as a success. A per-frame filter that returned `None` turned every frame into NaN, also
+  recorded as a success. A run now stops at the first failing step with `ProcessingError`, naming the step (and
+  the frame), and the stack is left as it was before the run (#150).
+- **Misspelt or unsupported step parameters are no longer silently replaced by the defaults (changes results).**
+  When a step rejected a parameter, it was called again with no parameters, and provenance recorded
+  the misspelt parameter as if it had been used: `gaussian_filter` with `sigmaa=9` gave the result of
+  `sigma=1.0`. `feature_detection` did the same with mask arguments; its version is now 0.2.1 (#150).
+- **Provenance records which version of a filter ran when a mask was active.** A filter with a masked version
+  (`remove_plane`, `polynomial_flatten`, `row_median_align`, `zero_mean`, `zero_median`) runs that version while a
+  mask is active, but its record gave the unmasked function's module and version, and did not say the mask was
+  used. Filter records now have `masked` (true or false) and, when true, the masked function's name, module and
+  version (#150).
+
 ### Changed
 
+- **Processing steps are checked when they are added.** `ProcessingPipeline.add_filter` and `add_mask` raise
+  `StepParameterError` (a `TypeError`) for a parameter the step does not accept or a missing required parameter,
+  listing the parameters it accepts, and `ValueError` for an unknown step name, instead of failing during
+  `run()`. A pipeline that used to run past a failing step now stops with `ProcessingError`: correct the
+  parameter, or remove the step if it never took effect. `playnano process` prints the message and exits with
+  status 1 (#150).
+- **Every step's output is checked.** Filters (including filter plugins) must return an array of numbers with the
+  frame's shape, masks a boolean array of the frame's shape, and video processing steps (including video plugins)
+  a 3D array with the same number of frames; anything `numpy.asarray` converts to such an array is accepted. These
+  rules, and why only video processing steps can change the frame size, are documented in "What each type of step
+  takes and returns" in the processing docs (#150).
 - **`AFMImageStack.file_path` is always a `pathlib.Path`.** Stacks from instrument readers stored a `str` and
   stacks from bundles a `Path`. Code that uses string methods on it should use `str(stack.file_path)` (#148).
 

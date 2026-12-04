@@ -43,8 +43,10 @@ class FeatureDetectionModule(AnalysisModule):
        ``remove_edge``, are removed.
     6. The remaining features are numbered from 1 and measured.
 
-    Version 0.2.0 added ``morph_opening``. See :meth:`run` for the parameters
-    and outputs.
+    Version 0.2.0 added ``morph_opening``. Version 0.2.1 no longer calls
+    ``mask_fn`` again without its arguments when it rejects them (so a misspelt
+    mask argument was silently replaced by the default); the error is now
+    raised. See :meth:`run` for the parameters and outputs.
 
     Examples
     --------
@@ -76,7 +78,7 @@ class FeatureDetectionModule(AnalysisModule):
     ``pipeline.add("feature_detection", mask_fn="mask_threshold", threshold=1.0)``.
     """
 
-    version = "0.2.0"
+    version = "0.2.1"
 
     @property
     def name(self) -> str:
@@ -158,10 +160,7 @@ class FeatureDetectionModule(AnalysisModule):
         # Compute mask frame-by-frame
         mask_arr = np.zeros_like(data, dtype=bool)
         for i in range(n_frames):
-            try:
-                mf = mask_fn(data[i], **mask_kwargs)
-            except TypeError:
-                mf = mask_fn(data[i])
+            mf = mask_fn(data[i], **mask_kwargs)
             if not (
                 isinstance(mf, np.ndarray) and mf.dtype == bool and mf.shape == (H, W)
             ):

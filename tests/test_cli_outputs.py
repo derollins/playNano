@@ -219,3 +219,36 @@ def test_processing_string_list_value_runs():
     steps = parse_processing_string("drop_frames:indices_to_drop=[0,1]")
     dropped = process_stack(SAMPLE_H5JPK, "height_trace", steps)
     assert dropped.data.shape[0] == full.data.shape[0] - 2
+
+
+@pytest.mark.parametrize(
+    "processing, expected",
+    [
+        ("gaussian_filter:sigmaa=2", "Its parameters are: sigma."),
+        ("align_frames:reference_frame=99", "reference_frame must be in"),
+    ],
+)
+def test_process_pipeline_mode_step_errors_exit_without_traceback(
+    processing, expected, tmp_path, caplog
+):
+    """A wrong parameter or failing step exits 1 with its message, no traceback."""
+    caplog.set_level("ERROR")
+    resource = Path(__file__).parent / "resources" / "sample_0.h5-jpk"
+    with pytest.raises(SystemExit) as exc:
+        actions.process_pipeline_mode(
+            str(resource),
+            "height_trace",
+            processing,
+            None,
+            None,
+            False,
+            None,
+            False,
+            str(tmp_path),
+            None,
+            100,
+        )
+    assert exc.value.code == 1
+    errors = [r for r in caplog.records if r.name == "playnano.cli.actions"]
+    assert any(expected in r.getMessage() for r in errors)
+    assert not any(r.exc_info for r in errors)  # no traceback attached

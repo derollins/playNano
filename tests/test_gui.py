@@ -70,6 +70,9 @@ def test_mainwindow_loads_and_interacts(mock_load_data, qtbot):
         "environment": {},
     }
     mock_stack.processed = {}
+    mock_stack.masks = {}
+    mock_stack.frame_metadata = [{}] * 10
+    mock_stack.state_backups = {}
 
     # Instantiate and show
     wnd = MainWindow(mock_stack)
