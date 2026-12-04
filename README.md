@@ -18,7 +18,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24354757.svg)](https://doi.org/10.5281/zenodo.24354757)
 [![PyPI version](https://img.shields.io/pypi/v/playNano?color=blue)](https://pypi.org/project/playNano/)
 [![PyPI downloads](https://img.shields.io/pypi/dm/playNano?color=blue)](https://pypi.org/project/playNano/)
-[![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-blue?logo=github)](https://derollins.github.io/playNano/)
+[![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-blue?logo=github)](https://derollins.github.io/playNano/main/)
 ![PyPI - Python Version](https://img.shields.io/pypi/pyversions/playNano)
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](COPYING)
 ![CI](https://github.com/derollins/playNano/actions/workflows/pre-commit.yaml/badge.svg)
@@ -41,12 +41,7 @@ and provenance tracking.
 
 Learn more about the motivation, design, and structure of playNano in the [Introduction](https://derollins.github.io/playNano/main/introduction.html).
 
-**Files read:**
-<div align="center">
-
-**`.h5-jpk`, `.jpk`, `.asd`, `.spm`, `.aris`**
-
-</div>
+Use it from Python, the command line or an interactive viewer: see [Quickstart](#-quickstart).
 
 This project requires Python 3.10 - 3.13 and is in development. If you find any issues, please open an issue at:
 <https://github.com/derollins/playNano/issues>
@@ -55,7 +50,7 @@ Questions? Email: <d.e.rollins@leeds.ac.uk>
 
 ## 📘 Documentation
 
-Full documentation: <https://derollins.github.io/playNano/>
+Full documentation: <https://derollins.github.io/playNano/main/>
 
 📜 [Changelog](https://derollins.github.io/playNano/main/changelog.html)
 
@@ -63,7 +58,7 @@ Full documentation: <https://derollins.github.io/playNano/>
 
 ## ✨ Features
 
-- 📂 **AFM time-series extraction** — reads `.h5-jpk`, `.asd` and `.aris` files, and folders of `.jpk` or `.spm` frames.
+- 📂 **Reads HS-AFM videos** — `.h5-jpk`, `.asd` and `.aris` files, and folders of `.jpk` or `.spm` frames.
 - ▶️ **Interactive video viewer** — PySide6-based GUI with playback, z-scale control, and export tools.
 - 🪟 **Processing pipeline** — applies filters and masks with full provenance tracking.
 - 📏 **Analysis pipeline** — runs detection, clustering, and tracking with reproducible outputs.
@@ -121,13 +116,51 @@ colormaps, for the display and animated exports.
 
 Press the **f** key or press **Apply Filters** to level the data with default steps.
 
-**Batch process + make GIF:**
+**Batch process + make GIF** (the same levelling as the Python example below):
 
+<!-- markdownlint-disable MD013 -->
 ```bash
 playnano process ./tests/resources/sample_0.h5-jpk \
-  --processing "remove_plane;gaussian_filter:sigma=1.0" \
+  --processing "row_median_align;remove_plane;mask_threshold:threshold=0.5;row_median_align;polynomial_flatten:order=2;clear;gaussian_filter:sigma=1.0" \
   --export tif,npz --make-gif --draw-ts --output-folder ./results
 ```
+<!-- markdownlint-enable MD013 -->
+
+**Load and analyse a video in Python:**
+
+```python
+from playnano.afm_stack import AFMImageStack
+from playnano.analysis.pipeline import AnalysisPipeline
+from playnano.processing.pipeline import ProcessingPipeline
+
+# Channel names by format: "height_trace" (JPK), "TP" (.asd), "HeightTrace" (.aris), "Height Sensor" (.spm)
+stack = AFMImageStack.load_data("tests/resources/sample_0.h5-jpk", channel="height_trace")
+
+# Level: align rows, remove the tilt, mask features, level again without them, smooth.
+(
+    ProcessingPipeline(stack)
+    .add_filter("row_median_align")
+    .add_filter("remove_plane")
+    .add_mask("mask_threshold", threshold=0.5)  # height in nm
+    .add_filter("row_median_align")  # masked: features are left out of the row medians
+    .add_filter("polynomial_flatten", order=2)
+    .clear_mask()
+    .add_filter("gaussian_filter", sigma=1.0)
+    .run()
+)
+
+# Detect features in each frame and link them into tracks.
+analysis = AnalysisPipeline()
+analysis.add(  # mask_morphological closes small gaps, so each particle is one feature
+    "feature_detection", mask_fn="mask_morphological", threshold=0.5, structure_size=9, min_size=30
+)
+analysis.add("particle_tracking", max_distance=5.0)  # pixels
+record = analysis.run(stack, log_to="results/analysis.json")
+print(record["analysis"]["step_2_particle_tracking"]["n_tracks"], "tracks")
+```
+
+Every processing step is recorded in `stack.provenance`, and `results/analysis.json` records the analysis steps,
+their parameters and versions, and the results.
 
 See the full docs for the complete [CLI reference](https://derollins.github.io/playNano/main/cli.html),
 [GUI guide](https://derollins.github.io/playNano/main/gui.html), filters, YAML schemas, and examples.

@@ -103,13 +103,25 @@ jobs:
         run: |
           SITE_DIR="docs/_build/html"
           mkdir -p "$SITE_DIR"
-          cat > "$SITE_DIR/index.html" <<-'HTML'
-              <!doctype html>
-              <meta charset="utf-8">
-              <title>Redirecting…</title>
-              <meta http-equiv="refresh" content="0; url=./main/">
-              <script>window.location.replace("./main/");</script>
-              <p>If you are not redirected, click <a href="./main/">here</a>.</HTML
+          # The closing HTML marker must start its line (no indentation inside
+          # this block), or the page gets everything up to the end of the script.
+          cat > "$SITE_DIR/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <title>playNano: high-speed AFM video analysis in Python</title>
+          <meta name="description" content="playNano documentation: load, process, analyse and export high-speed AFM (HS-AFM) videos in Python.">
+          <link rel="canonical" href="https://derollins.github.io/playNano/main/">
+          <meta http-equiv="refresh" content="0; url=./main/">
+          <script>window.location.replace("./main/");</script>
+          </head>
+          <body>
+          <p>playNano: load, process, analyse and export high-speed AFM (HS-AFM) videos in Python.</p>
+          <p>Documentation: <a href="./main/">https://derollins.github.io/playNano/main/</a></p>
+          </body>
+          </html>
+          HTML
 
       - name: Generate versions.json (project page /playNano base)
         if: github.event_name != 'pull_request'

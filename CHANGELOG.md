@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A Python example in the README's Quickstart**: load a video, level it, detect and track features, and
+  see the recorded provenance. `tests/test_readme_example.py` runs the README's code on the example file,
+  so the example keeps working.
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 
@@ -42,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Package metadata and documentation links.** The PyPI description, keywords and classifiers
+  (`Development Status :: 4 - Beta`, `Topic :: Scientific/Engineering` and its Image Processing,
+  Physics, Bio-Informatics and Visualization subtopics) describe what playNano does, and the
+  documentation links in `pyproject.toml` and the README go to `/main/`. The documentation site's
+  root page now has a title, description and canonical link; it was titled "Redirecting…" and
+  ended with stray text from a mistake in the workflow that writes it.
 - **Processing steps are checked when they are added.** `ProcessingPipeline.add_filter` and `add_mask` raise
   `StepParameterError` (a `TypeError`) for a parameter the step does not accept or a missing required parameter,
   listing the parameters it accepts, and `ValueError` for an unknown step name, instead of failing during

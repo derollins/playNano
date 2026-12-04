@@ -1,7 +1,7 @@
 [project]
 name = "playnano"
 dynamic = ["version"]
-description = "Python toolkit for processing, analysing and visualising high-speed AFM (Atomic Force Microscopy) video data."
+description = "Load, process, analyse and export high-speed AFM (HS-AFM) videos in Python: flattening, drift correction, feature detection and tracking, with full provenance."
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
 authors = [
@@ -9,6 +9,7 @@ authors = [
 ]
 license = { text = "GPL-3.0-or-later" }
 classifiers = [
+    "Development Status :: 4 - Beta",
     "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Natural Language :: English",
     "Intended Audience :: Science/Research",
@@ -19,6 +20,11 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
 ]
 keywords = [
   # Core domain
@@ -41,6 +47,8 @@ keywords = [
   "particle tracking",
   "clustering",
   "flattening filters",
+  "drift correction",
+  "image alignment",
   "visualization",
 
   # Scientific software context
@@ -51,12 +59,20 @@ keywords = [
   "open science",
   "FAIR data",
   "reproducible research",
+  "provenance",
+
+  # File formats
+  "ASD",
+  "JPK",
+  "ARIS",
+  "Bruker SPM",
 
   # Target users
   "materials science",
   "biophysics",
   "nanotechnology",
   "biomolecular imaging",
+  "single-molecule",
   "surface analysis",
 ]
 dependencies = [
@@ -108,7 +124,7 @@ playnano = "playnano.cli.entrypoint:main"
 
 [project.urls]
 Homepage = "https://github.com/derollins/playNano"
-Documentation = "https://derollins.github.io/playNano"
+Documentation = "https://derollins.github.io/playNano/main/"
 Issues = "https://github.com/derollins/playNano/issues"
 Changelog = "https://github.com/derollins/playNano/blob/main/CHANGELOG.md"
 
