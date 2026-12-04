@@ -9,6 +9,7 @@ software environment in ``stack.provenance["environment"]``.
 
 from __future__ import annotations
 
+import copy
 import importlib.metadata
 import inspect
 import logging
@@ -17,7 +18,8 @@ from typing import Any, Optional, Tuple
 
 import numpy as np
 
-from playnano.afm_stack import AFMImageStack
+from playnano.afm_stack import AFMImageStack, masked_variant
+from playnano.errors import ProcessingError, StepParameterError
 from playnano.utils.system_info import gather_environment_info
 from playnano.utils.time_utils import utc_now_iso
 
@@ -51,6 +53,123 @@ def _get_plugin_version(fn) -> str | None:
             return importlib.metadata.version(pkg_name)
     except Exception:
         return None
+
+
+def _check_step_parameters(
+    name: str, step_type: str, fn: Any, kwargs: dict[str, Any]
+) -> None:
+    """
+    Check that a step accepts the given parameters.
+
+    The step's function is called with the frame (or stack) first and the
+    parameters as keyword arguments, so the parameters are checked against its
+    signature with a placeholder for the first argument.
+
+    Parameters
+    ----------
+    name : str
+        Step name, for the error message.
+    step_type : str
+        The step's type, from :meth:`AFMImageStack._resolve_step`.
+    fn : callable or None
+        The step's function (None for ``"clear"``).
+    kwargs : dict
+        The parameters to check.
+
+    Raises
+    ------
+    playnano.errors.StepParameterError
+        If the function does not accept a parameter, or a required parameter is
+        missing. The message lists the parameters the step accepts. A subclass of
+        :class:`TypeError`.
+
+    Notes
+    -----
+    Functions whose signature cannot be read (some built-in or C functions) are
+    not checked. A function that takes ``**kwargs`` accepts any name. Masked
+    filters are checked through their unmasked version, which accepts the same
+    parameters (checked by a test).
+    """
+    if step_type == "clear":
+        if kwargs:
+            raise StepParameterError(
+                f"Step 'clear' takes no parameters; got {sorted(kwargs)}."
+            )
+        return
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return
+    try:
+        sig.bind(None, **kwargs)
+    except TypeError as e:
+        accepted = [
+            p.name
+            for p in list(sig.parameters.values())[1:]
+            if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        ]
+        raise StepParameterError(
+            f"Step '{name}': {e}. Its parameters are: "
+            f"{', '.join(accepted) if accepted else 'none'}."
+        ) from None
+
+
+def _checked_video_output(out: Any, n_frames: int, step_name: str) -> np.ndarray:
+    """
+    Check a video processing step's output and return it as an array.
+
+    Video processing steps must return a 3D NumPy array ``(n_frames, height,
+    width)`` of numbers with the same number of frames as they were given. The
+    height and width may change (for example when cropping). Output that
+    :func:`numpy.asarray` converts to such an array is accepted and converted.
+
+    Parameters
+    ----------
+    out : object
+        The step's output (the array part, if it returned an array and metadata).
+    n_frames : int
+        Number of frames the step was given.
+    step_name : str
+        Step name, for the error message.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``out`` as an array.
+
+    Raises
+    ------
+    playnano.errors.ProcessingError
+        If ``out`` is None, cannot be converted to an array, is not 3D, has a
+        different number of frames, or does not hold numbers. Removing frames is a
+        stack edit, which also updates the frame metadata.
+    """
+    label = f"Video processing step '{step_name}'"
+    expected = f"expected a 3D NumPy array with {n_frames} frames"
+    if out is None:
+        raise ProcessingError(f"{label} returned None; {expected}.")
+    try:
+        arr = np.asarray(out)
+    except (TypeError, ValueError) as e:
+        raise ProcessingError(
+            f"{label} returned {type(out).__name__}, which could not be converted "
+            f"to a NumPy array ({e}); {expected}."
+        ) from e
+    if arr.ndim != 3:
+        raise ProcessingError(
+            f"{label} returned an array with {arr.ndim} dimensions; {expected}."
+        )
+    if arr.shape[0] != n_frames:
+        raise ProcessingError(
+            f"{label} returned {arr.shape[0]} frames; {expected}. Removing frames "
+            "is a stack edit (for example drop_frames), which also updates the "
+            "frame metadata."
+        )
+    if arr.dtype.kind not in "biuf":
+        raise ProcessingError(
+            f"{label} returned an array of {arr.dtype}; {expected} of numbers."
+        )
+    return arr
 
 
 class ProcessingPipeline:
@@ -103,6 +222,38 @@ class ProcessingPipeline:
         """Store the stack to process; see the class description."""
         self.stack = stack
         self.steps: list[tuple[str, dict[str, Any]]] = []
+        # (step type, function) for each step, found when the step is added
+        self._resolved: list[tuple[str, Any]] = []
+
+    def _add_step(self, name: str, kwargs: dict[str, Any]) -> ProcessingPipeline:
+        """
+        Look up a step, check its parameters, and add it to the pipeline.
+
+        Parameters
+        ----------
+        name : str
+            Step name.
+        kwargs : dict
+            The step's parameters.
+
+        Returns
+        -------
+        ProcessingPipeline
+            This pipeline.
+
+        Raises
+        ------
+        ValueError
+            If the step name is not recognised.
+        playnano.errors.StepParameterError
+            If the step does not accept one of the parameters, or a required
+            parameter is missing (a subclass of :class:`TypeError`).
+        """
+        step_type, fn = self.stack._resolve_step(name)
+        _check_step_parameters(name, step_type, fn, kwargs)
+        self.steps.append((name, kwargs))
+        self._resolved.append((step_type, fn))
+        return self
 
     def add_mask(self, mask_name: str, **kwargs) -> ProcessingPipeline:
         """
@@ -120,15 +271,22 @@ class ProcessingPipeline:
         ProcessingPipeline
             This pipeline, so calls can be chained.
 
+        Raises
+        ------
+        ValueError
+            If the step name is not recognised.
+        playnano.errors.StepParameterError
+            If the mask function does not accept one of the arguments, or a
+            required argument is missing. The message lists the arguments it
+            accepts. A subclass of :class:`TypeError`.
+
         Notes
         -----
         If a mask is already active, the new mask is combined with it by logical
-        OR. The step is identified by its name when the pipeline runs, so this does
-        the same as :meth:`add_filter`; the two names only make pipelines easier to
-        read.
+        OR. The step is identified by its name, so this does the same as
+        :meth:`add_filter`; the two names only make pipelines easier to read.
         """
-        self.steps.append((mask_name, kwargs))
-        return self
+        return self._add_step(mask_name, kwargs)
 
     def add_filter(self, filter_name: str, **kwargs) -> ProcessingPipeline:
         """
@@ -146,15 +304,23 @@ class ProcessingPipeline:
         ProcessingPipeline
             This pipeline, so calls can be chained.
 
+        Raises
+        ------
+        ValueError
+            If the step name is not recognised.
+        playnano.errors.StepParameterError
+            If the step does not accept one of the arguments, or a required
+            argument is missing. The message lists the arguments it accepts. A
+            subclass of :class:`TypeError`.
+
         Notes
         -----
         If a mask is active when a 2D filter runs, the masked version of the filter
         is used if there is one; otherwise the filter is applied to the whole frame.
-        The step is identified by its name when the pipeline runs, so this does the
-        same as :meth:`add_mask`.
+        The step is identified by its name, so this does the same as
+        :meth:`add_mask`.
         """
-        self.steps.append((filter_name, kwargs))
-        return self
+        return self._add_step(filter_name, kwargs)
 
     def clear_mask(self) -> ProcessingPipeline:
         """
@@ -168,8 +334,7 @@ class ProcessingPipeline:
         ProcessingPipeline
             This pipeline, so calls can be chained.
         """
-        self.steps.append(("clear", {}))
-        return self
+        return self._add_step("clear", {})
 
     def run(self) -> np.ndarray:
         """
@@ -193,7 +358,9 @@ class ProcessingPipeline:
           index, name, parameters, timestamp, step type, version, function module,
           the key of its output (``processed_key`` or ``mask_key``) and a summary of
           the output's shape and dtype. Video processing steps also store their
-          metadata.
+          metadata. 2D filter steps store ``masked``: True if a mask was active and
+          the filter's masked version ran, in which case ``masked_function``,
+          ``version`` and ``function_module`` describe that masked version.
         - ``stack.provenance["processing"]["keys_by_name"]``: step name to the keys
           of its outputs, in order.
         - ``stack.provenance["environment"]``: Python, platform and package
@@ -206,18 +373,38 @@ class ProcessingPipeline:
 
         Raises
         ------
-        ValueError
-            If a step name is not recognised.
-        Exception
-            Any error raised by a step is logged and raised again; steps already
-            run keep their outputs.
+        playnano.errors.ProcessingError
+            If a step fails. The run stops at that step and the stack is left as it
+            was before the run: its data, frame metadata, processed copies, masks
+            and provenance are restored. The message names the step (and the frame,
+            for steps applied frame by frame); the original error is the
+            exception's ``__cause__``.
         """
-        self._prepare_environment_and_provenance()
-        arr = self._snapshot_raw_data()
-        mask = None
-
-        for step_idx, (step_name, kwargs) in enumerate(self.steps, start=1):
-            arr, mask = self._run_single_step(step_idx, step_name, kwargs, arr, mask)
+        before = self._save_stack_state()
+        resolved = self._resolved if len(self._resolved) == len(self.steps) else None
+        step_idx, step_name = 0, ""
+        try:
+            self._prepare_environment_and_provenance()
+            arr = self._snapshot_raw_data()
+            mask = None
+            for step_idx, (step_name, kwargs) in enumerate(self.steps, start=1):
+                arr, mask = self._run_single_step(
+                    step_idx,
+                    step_name,
+                    kwargs,
+                    arr,
+                    mask,
+                    resolved=resolved[step_idx - 1] if resolved else None,
+                )
+        except Exception:
+            self._restore_stack_state(before)
+            logger.error(
+                "Processing stopped at step %d of %d ('%s'); the stack is unchanged.",
+                step_idx,
+                len(self.steps),
+                step_name,
+            )
+            raise
 
         self.stack.data = arr
         self._finalize_provenance()
@@ -227,6 +414,50 @@ class ProcessingPipeline:
     # -------------------------------------------------------------------------
     # Core setup and teardown helpers
     # -------------------------------------------------------------------------
+
+    def _save_stack_state(self) -> dict[str, Any]:
+        """
+        Save what a run can change, so a failed run can be undone.
+
+        Returns
+        -------
+        dict
+            Shallow copies of ``processed``, ``masks``, ``frame_metadata`` and
+            ``state_backups``, and deep copies of the processing and environment
+            provenance. Arrays are not copied: steps make new arrays rather than
+            changing existing ones, and ``stack.data`` is only replaced at the end
+            of a successful run.
+        """
+        prov = self.stack.provenance
+        return {
+            "processed": dict(self.stack.processed),
+            "masks": dict(self.stack.masks),
+            "frame_metadata": list(self.stack.frame_metadata),
+            "state_backups": dict(self.stack.state_backups),
+            "processing": copy.deepcopy(prov.get("processing")),
+            "environment": copy.deepcopy(prov.get("environment")),
+            "had_environment": "environment" in prov,
+        }
+
+    def _restore_stack_state(self, saved: dict[str, Any]) -> None:
+        """
+        Put back the state saved by :meth:`_save_stack_state`.
+
+        Parameters
+        ----------
+        saved : dict
+            The dict returned by :meth:`_save_stack_state`.
+        """
+        self.stack.processed = saved["processed"]
+        self.stack.masks = saved["masks"]
+        self.stack.frame_metadata = saved["frame_metadata"]
+        self.stack.state_backups = saved["state_backups"]
+        prov = self.stack.provenance
+        prov["processing"] = saved["processing"]
+        if saved["had_environment"]:
+            prov["environment"] = saved["environment"]
+        else:
+            prov.pop("environment", None)
 
     def _prepare_environment_and_provenance(self) -> None:
         """
@@ -297,6 +528,7 @@ class ProcessingPipeline:
         kwargs: dict[str, Any],
         arr: np.ndarray,
         mask: Optional[np.ndarray],
+        resolved: Optional[tuple[str, Any]] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """
         Execute a single pipeline step based on its resolved type.
@@ -313,12 +545,21 @@ class ProcessingPipeline:
             Current working array.
         mask : np.ndarray or None
             Current mask array or None.
+        resolved : tuple of (str, callable), optional
+            The step's type and function, found when it was added. Looked up again
+            if not given.
 
         Returns
         -------
         tuple
             Tuple of (updated array, updated mask). Mask is None for non-mask
             steps.
+
+        Raises
+        ------
+        playnano.errors.ProcessingError
+            If the step fails, naming the step; the original error is the
+            ``__cause__``.
 
         Notes
         -----
@@ -329,11 +570,26 @@ class ProcessingPipeline:
         logger.info(f"[processing] Step {step_idx}: '{step_name}' with args {kwargs}")
         step_record = self._init_step_record(step_idx, step_name, kwargs)
 
-        step_type, fn = self._resolve_step_with_logging(step_idx, step_name)
+        if resolved is None:
+            resolved = self._resolve_step_with_logging(step_idx, step_name)
+        step_type, fn = resolved
         step_record["step_type"] = step_type
         step_record["version"] = self._get_step_version(fn, step_type)
         step_record["function_module"] = getattr(fn, "__module__", None)
 
+        try:
+            return self._dispatch_step(
+                step_type, step_idx, step_name, fn, arr, mask, step_record, kwargs
+            )
+        except ProcessingError:
+            raise
+        except Exception as e:
+            raise ProcessingError(f"Step '{step_name}' failed: {e}") from e
+
+    def _dispatch_step(
+        self, step_type, step_idx, step_name, fn, arr, mask, step_record, kwargs
+    ):
+        """Call the handler for ``step_type``; see :meth:`_run_single_step`."""
         if step_type == "clear":
             return self._handle_clear_step(step_record, arr)
         elif step_type == "mask":
@@ -353,8 +609,7 @@ class ProcessingPipeline:
                 step_idx, step_name, fn, arr, step_record, kwargs
             )
         else:
-            logger.warning(f"Unrecognized step_type '{step_type}' for {step_name}")
-            return arr, mask
+            raise ValueError(f"Unrecognized step type '{step_type}' for '{step_name}'.")
 
     def _init_step_record(
         self, step_idx: int, step_name: str, kwargs: dict[str, Any]
@@ -578,13 +833,15 @@ class ProcessingPipeline:
         tuple
             (updated array, mask unchanged)
         """
-        try:
-            new_arr = self.stack._execute_filter_step(
-                fn, arr, mask, step_name, **kwargs
-            )
-        except Exception as e:
-            logger.error(f"Failed to apply filter '{step_name}': {e}")
-            raise
+        # Record the function that actually runs: with a mask active, a filter
+        # that has a masked version runs that instead, with its own version.
+        masked_fn = masked_variant(step_name, mask)
+        step_record["masked"] = masked_fn is not None
+        if masked_fn is not None:
+            step_record["masked_function"] = getattr(masked_fn, "__name__", None)
+            step_record["version"] = self._get_step_version(masked_fn, "filter")
+            step_record["function_module"] = getattr(masked_fn, "__module__", None)
+        new_arr = self.stack._execute_filter_step(fn, arr, mask, step_name, **kwargs)
         safe_name = step_name.replace(" ", "_")
         proc_key = f"step_{step_idx}_{safe_name}"
         self.stack.processed[proc_key] = new_arr.copy()
@@ -643,17 +900,12 @@ class ProcessingPipeline:
         Video filter output metadata is not returned but is saved in provenance as
         a side effect.
         """
-        try:
-            result = self.stack._execute_video_processing_step(fn, arr, **kwargs)
-
-            if isinstance(result, tuple) and len(result) == 2:
-                new_arr, metadata = result
-            else:
-                new_arr, metadata = result, {}
-
-        except Exception as e:
-            logger.error(f"Video filter '{step_name}' failed: {e}")
-            raise
+        result = self.stack._execute_video_processing_step(fn, arr, **kwargs)
+        if isinstance(result, tuple) and len(result) == 2:
+            new_arr, metadata = result
+        else:
+            new_arr, metadata = result, {}
+        new_arr = _checked_video_output(new_arr, arr.shape[0], step_name)
 
         proc_key = f"step_{step_idx}_{step_name}"
         self.stack.processed[proc_key] = new_arr.copy()
@@ -702,26 +954,21 @@ class ProcessingPipeline:
         TypeError
             If a non-drop_frames stack_edit does not return a list or array of indices.
         """
-        try:
-            if step_name == "drop_frames":
-                new_arr = self.stack._execute_stack_edit_step(fn, arr, **kwargs)
-                delegated_to = None
-            else:
-                indices_to_drop = fn(self.stack.data, **kwargs)
-                if not isinstance(indices_to_drop, (list, np.ndarray)):
-                    raise TypeError(
-                        f"Stack edit '{step_name}' must return list or array of indices, "  # noqa
-                        f"got {type(indices_to_drop).__name__}"
-                    )
-                delegated_to = "drop_frames"
-                drop_fn = self.stack._resolve_step(delegated_to)[1]
-                new_arr = self.stack._execute_stack_edit_step(
-                    drop_fn, arr, indices_to_drop=indices_to_drop
+        if step_name == "drop_frames":
+            new_arr = self.stack._execute_stack_edit_step(fn, arr, **kwargs)
+            delegated_to = None
+        else:
+            indices_to_drop = fn(self.stack.data, **kwargs)
+            if not isinstance(indices_to_drop, (list, np.ndarray)):
+                raise TypeError(
+                    f"Stack edit '{step_name}' must return list or array of indices, "
+                    f"got {type(indices_to_drop).__name__}"
                 )
-
-        except Exception as e:
-            logger.error(f"Stack edit '{step_name}' failed: {e}")
-            raise
+            delegated_to = "drop_frames"
+            drop_fn = self.stack._resolve_step(delegated_to)[1]
+            new_arr = self.stack._execute_stack_edit_step(
+                drop_fn, arr, indices_to_drop=indices_to_drop
+            )
 
         proc_key = f"step_{step_idx}_drop_frames"
         self.stack.processed[proc_key] = new_arr.copy()

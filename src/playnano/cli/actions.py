@@ -35,7 +35,7 @@ from playnano.cli.utils import (
     parse_processing_file,
     parse_processing_string,
 )
-from playnano.errors import LoadError
+from playnano.errors import LoadError, ProcessingError, StepParameterError
 from playnano.gui.main import gui_entry
 from playnano.io.export_data import export_bundles
 from playnano.io.gif_export import export_gif
@@ -147,10 +147,11 @@ def process_pipeline_mode(
     # 2) Process stack with the steps
     try:
         afm_stack = process_stack(Path(input_file), channel, steps_with_kwargs)
-    except LoadError as e:
-        # The message already says why (for example, the channels available);
-        # a traceback would only hide it.
-        logger.error("%s", e)
+    except (LoadError, ProcessingError, StepParameterError) as e:
+        # The message already says why (the channels available, the parameters
+        # a step accepts, the step and frame that failed); a traceback would
+        # only hide it. --log-level DEBUG shows it.
+        logger.error("%s", e, exc_info=logger.isEnabledFor(logging.DEBUG))
         sys.exit(1)
     except Exception as e:
         # Unexpected errors from processing: keep the traceback.

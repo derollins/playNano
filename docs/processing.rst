@@ -109,18 +109,63 @@ Operation Types
 ^^^^^^^^^^^^^^^
 
 - **Filters (2D frame operations)** — modify individual frames (e.g. flattening,
-  smoothing). Filter functions accept 2D NumPy arrays and return 2D NumPy float arrays.
-  Some filters can also accept a mask (if defined by a preceding mask operation)
-  and masked regions are excluded automatically from the filter calculation.
+  smoothing). Some filters can also accept a mask (if defined by a preceding mask
+  operation) and masked regions are excluded automatically from the filter
+  calculation.
 - **Masks (2D binary operations)** — generate boolean masks to exclude regions from
   filters or analysis. Masks are combined via logical OR. Use ``clear`` to reset.
 - **Video Processing (3D stack operations)** — apply transformations across full
-  time-series stacks, such as alignment or drift correction. Operate on 3D arrays and
-  may record metadata.
+  time-series stacks, such as alignment, drift correction or cropping. They may
+  record metadata.
 - **Stack Edits (AFMImageStack-level operations)** — remove frames (``drop_frames``,
   ``drop_frame_range``, ``select_frames``, ``drop_final_frames``). The helpers return
   the indices of the frames to drop, and the pipeline removes those frames and updates
   the metadata and timestamps to match.
+
+What each type of step takes and returns
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The pipeline checks every step's output. A step that breaks these rules stops the
+run with :class:`~playnano.errors.ProcessingError` (see `When a step fails`_). The
+same rules apply to built-in steps and plugins.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 30 52
+
+   * - Type
+     - Called as
+     - Must return
+   * - Filter
+     - ``fn(frame, **params)``, ``frame`` a 2D NumPy array
+     - A NumPy array of numbers with **the same shape as** ``frame``.
+   * - Masked filter
+     - ``fn(frame, mask, **params)``, ``mask`` a 2D boolean array
+     - As a filter. It takes the same parameters as the filter of the same name.
+   * - Mask
+     - ``fn(frame, **params)``
+     - A **boolean** NumPy array with the same shape as ``frame`` (True marks
+       features).
+   * - Video processing
+     - ``fn(stack, **params)``, ``stack`` a 3D NumPy array
+       ``(n_frames, height, width)``
+     - A 3D NumPy array with **the same number of frames**; height and width may
+       change. Or a tuple ``(array, metadata_dict)``.
+   * - Stack edit
+     - ``fn(stack, **params)``
+     - The indices of the frames to drop (a list or array of integers).
+
+Output that :func:`numpy.asarray` converts to the required array (for example a
+nested list) is accepted and converted, but steps should return NumPy arrays.
+
+**Frame size and pixel size.** Every frame of a stack has the same shape, so a
+filter cannot change the frame size. Steps that crop frames are video processing
+steps (for example ``crop_square`` and ``intersection_crop``). playNano assumes a
+step does not change the pixel size: steps that resample frames (interpolation,
+binning) would also have to update the pixel size, which is not supported yet.
+
+**Frame count.** Only stack edits remove frames, because the pipeline then also
+removes the frames' metadata and timestamps.
 
 Step Naming and Provenance
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -153,11 +198,24 @@ Plugins
 ^^^^^^^
 
 Custom filters can be added via entry points under ``playnano.filters`` for 2D frame
-operations or ``playnano.video_processing`` for 3D stack operations. Any callable
-that accepts a 2D or 3D NumPy array and returns a processed array of the same
-dimensionality can be registered by defining an entry point in the package's
-``pyproject.toml``. This allows seamless integration of custom processing functions
-into **playNano** processing pipelines, appearing alongside built-in operations.
+operations or ``playnano.video_processing`` for 3D stack operations, by defining an
+entry point in the package's ``pyproject.toml``. They then appear alongside the
+built-in operations in the CLI, the wizard and Python pipelines.
+
+A plugin must follow the rules for its type in
+`What each type of step takes and returns`_:
+
+- a ``playnano.filters`` plugin takes a 2D NumPy array and returns a NumPy array of
+  numbers with the same shape;
+- a ``playnano.video_processing`` plugin takes a 3D NumPy array and returns a 3D
+  NumPy array with the same number of frames (or a tuple of that array and a
+  metadata dict).
+
+Parameters are passed as keyword arguments, and are checked against the function's
+signature when the step is added, so give each parameter a name and a default. A
+plugin that takes ``**kwargs`` accepts any parameter name, so misspelt names are not
+caught. A plugin should raise an exception when it cannot process its input: the
+pipeline stops and reports it, rather than recording a result that was not made.
 
 Example ``pyproject.toml`` snippet:
 
@@ -173,8 +231,14 @@ Example plugin function:
 
 .. code-block:: python
 
-   def my_filter(frame: np.ndarray, **kwargs) -> np.ndarray:
-       """Process a 2D array and return a filtered version."""
+   import numpy as np
+
+
+   def my_filter(frame: np.ndarray, sigma: float = 1.0) -> np.ndarray:
+       """Return the frame smoothed with a Gaussian of width ``sigma`` pixels."""
+       from scipy.ndimage import gaussian_filter
+
+       return gaussian_filter(frame, sigma=sigma)  # same shape as frame
 
 When the package with this plugin is installed in the same environment as **playNano**,
 it appears in the same CLI/API list as the built-in filters.
@@ -259,7 +323,11 @@ After execution, the following are available:
 
 - ``stack.processed`` — processed frame snapshots keyed by step name
 - ``stack.masks`` — boolean masks keyed by step name
-- ``stack.provenance["processing"]`` — full step records and mappings
+- ``stack.provenance["processing"]`` — full step records and mappings. Each 2D
+  filter's record has ``masked``: ``True`` when a mask was active and the filter's
+  masked version ran (its ``masked_function``, ``version`` and ``function_module``
+  are then those of the masked version), ``False`` when the filter ran on the whole
+  frame, including when a mask was active but the filter has no masked version
 - ``stack.provenance["environment"]`` — runtime metadata (Python/OS/package versions)
 
 These enable complete reproducibility and intermediate inspection.
@@ -301,6 +369,33 @@ You can access a specific result directly:
    print(flattened.shape)
 
 which returns a NumPy array representing the processed frame or stack at that step.
+
+When a step fails
+-----------------
+
+A pipeline checks each step when it is added, and stops at the first step that
+fails when it runs:
+
+- **A parameter the step does not accept, or a missing required parameter,**
+  raises :class:`~playnano.errors.StepParameterError` (a :class:`TypeError`) from
+  ``add_filter`` or ``add_mask``, listing the parameters the step accepts::
+
+     >>> pipeline.add_filter("gaussian_filter", sigmaa=2)
+     StepParameterError: Step 'gaussian_filter': got an unexpected keyword
+     argument 'sigmaa'. Its parameters are: sigma.
+
+- **A step that raises an error while running,** or returns something that breaks
+  the rules in `What each type of step takes and returns`_ (for example ``None``),
+  stops the run with
+  :class:`~playnano.errors.ProcessingError`. The message names the step, and the
+  frame for steps applied frame by frame; the original error is kept as
+  ``__cause__``.
+- **The stack is left as it was before the run:** its data, frame metadata,
+  processed copies, masks and provenance are restored, so a failed step is never
+  recorded as if it had succeeded.
+
+On the command line, ``playnano process`` prints the message and exits with status
+1; add ``--log-level DEBUG`` to see the traceback.
 
 Tips & Troubleshooting
 ----------------------
