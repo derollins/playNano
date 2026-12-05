@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **"Available Plugins" in the README and a "Related software" docs page.** The README lists the packages that
+  add steps to playNano (pnanolocz, afmlevel, playNano-plugins) with how to install each; the longer descriptions
+  of TopoStats, AFMReader and NanoLocz moved from the README to the new docs page, which also lists the plugins.
+- **A Python example in the README's Quickstart**: load a video, level it, detect and track features, and
+  see the recorded provenance. `tests/test_readme_example.py` runs the README's code on the example file,
+  so the example keeps working.
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 
@@ -24,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The README's citation gives the Zenodo DOI.** It asked people to cite the GitHub URL, its BibTeX had no DOI,
+  and its title differed from `CITATION.cff`. It now gives the DOI, the same title as `CITATION.cff`, a `@software`
+  BibTeX entry, and explains how to cite the version used. The docs have the same citation, in a new
+  "Citing playNano" section of the introduction, linked from the home page.
 - **Failed processing steps are no longer recorded as successful (changes results).** A step that raised an
   error was skipped: its input was returned unchanged and provenance recorded the step, with its parameters, as if
   it had run. For example, `align_frames` with `reference_frame=99` on a 6-frame stack left the data unchanged
@@ -42,6 +52,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **New citation title: "playNano: Reproducible Processing and Analysis of High-Speed AFM Videos"** (was
+  "playNano: AFM Video Reader and Analysis Toolkit"), in `CITATION.cff` and the README. Zenodo takes it from
+  `CITATION.cff` from this release on; earlier versions keep the old title. The `CITATION.cff` abstract and
+  keywords now describe what playNano does, and its URL points to the `/main/` docs.
+- **Shorter README.** Installation, colormaps and the bundled fonts are summarised in a few lines, with links to
+  the installation guide (written for beginners, including how to create a virtual environment) and the
+  colormaps page for the details.
+- **Package metadata and documentation links.** The PyPI description, keywords (now including the file formats
+  read and written, interoperability and provenance) and classifiers
+  (`Development Status :: 4 - Beta`, `Topic :: Scientific/Engineering` and its Image Processing,
+  Physics, Bio-Informatics and Visualization subtopics) describe what playNano does, and the
+  documentation links in `pyproject.toml` and the README go to `/main/`. The documentation site's
+  root page now has a title, description and canonical link; it was titled "Redirecting…" and
+  ended with stray text from a mistake in the workflow that writes it.
 - **Processing steps are checked when they are added.** `ProcessingPipeline.add_filter` and `add_mask` raise
   `StepParameterError` (a `TypeError`) for a parameter the step does not accept or a missing required parameter,
   listing the parameters it accepts, and `ValueError` for an unknown step name, instead of failing during

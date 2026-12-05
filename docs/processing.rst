@@ -194,6 +194,8 @@ parameters, returning either a processed float array (filters) or binary mask ar
 
 See :doc:`processing-operations-reference` for a full list.
 
+.. _plugins:
+
 Plugins
 ^^^^^^^
 
@@ -243,15 +245,18 @@ Example plugin function:
 When the package with this plugin is installed in the same environment as **playNano**,
 it appears in the same CLI/API list as the built-in filters.
 
-A repository of optional **playNano** plugins is available at:
-https://github.com/derollins/playNano-plugins
+These packages have the required entry points and can be installed to add steps:
 
-Several projects also have the required entry points and can be installed to add new
-filters:
-
-- **Python-NanoLocz-Library** (``pnanolocz``) — collection of AFM processing functions,
-  including flattening and filtering with automated routines.
+- **pnanolocz** (``pip install pnanolocz``) — the NanoLocz levelling and automatic
+  levelling routines (``pnanolocz_level``, ``pnanolocz_level_auto``).
   https://github.com/derollins/Python-Nanolocz-Library
+- **afmlevel** (``pip install afmlevel``) — machine-learning levelling
+  (``level_ml_bg``, ``level_ml_mask``, ``level_ml_bg_single``).
+  https://github.com/mayatek1/afMLevel
+- **playNano-plugins** (install from GitHub; not on PyPI) — extra filters and analysis
+  modules, such as ``topostats_filter``. https://github.com/derollins/playNano-plugins
+
+See :doc:`related-software` for more on these and other related projects.
 
 Building a Pipeline with the Wizard
 -----------------------------------

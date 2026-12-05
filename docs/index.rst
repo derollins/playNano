@@ -22,6 +22,7 @@ Quick links
 -----------
 
 - :doc:`introduction` - overview of playNano's motivation, design, and core workflow
+- :ref:`citing-playnano` - how to cite playNano in academic work
 - :doc:`installation` - how to install playNano (pip / conda)
 - :doc:`quickstart` - five-minute example: open a file, apply a filter, export a GIF
 - :doc:`cli` - full command-line reference and examples
@@ -36,6 +37,7 @@ Quick links
 
   - :doc:`custom_analysis_modules` - creating and registering custom analysis modules
 
+- :doc:`related-software` - related AFM software, and packages that add steps as plugins
 - :doc:`whats_new/v0.5.5` - highlights of the latest release
 - :doc:`changelog` - release notes and history
 
@@ -100,6 +102,7 @@ User Guide
    custom_analysis_modules
    cli
    gui
+   related-software
    changelog
 
 API Reference
