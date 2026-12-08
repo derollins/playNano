@@ -64,7 +64,8 @@ Arguments & common options
 
   With either option, the steps are not run when the window opens: they run when you
   click the **Apply Filters (F)** button or press the **F** key. Without either option,
-  the button and key run a built-in default pipeline.
+  the button and key run a built-in default pipeline. Each press starts from the raw
+  data, so pressing F again gives the same result.
 
 - **--output-folder** (*str*) / **--output-name** (*str*)
   Base folder/name for exports created from the GUI.

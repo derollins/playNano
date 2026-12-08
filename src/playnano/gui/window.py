@@ -547,10 +547,11 @@ class MainWindow(QMainWindow):
 
         Uses the steps given to the window, or the default pipeline
         (``playnano.utils.constants.default_steps_with_kwargs``) if there are
-        none. The steps run on :attr:`AFMImageStack.data
-        <playnano.afm_stack.AFMImageStack.data>` as it is, so pressing F again
-        processes the already processed data again. The colour scale is worked out
-        again for the processed data, and processed exports are enabled.
+        none. Each run starts from the raw data (see
+        :meth:`ProcessingPipeline.run
+        <playnano.processing.pipeline.ProcessingPipeline.run>`), so pressing F
+        again gives the same result. The colour scale is worked out again for the
+        processed data, and processed exports are enabled.
 
         Raises
         ------

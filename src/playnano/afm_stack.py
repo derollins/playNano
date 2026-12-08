@@ -318,15 +318,20 @@ class AFMImageStack:
         Resolution order:
           1. "clear"
           2. Mask from MASK_MAP
-          3. Bound method on this AFMImageStack instance
-          4. Plugin from entry points "playnano.filters"
-          5. Plugin from entry points "playnano.video_processing"
-          6. Filter from FILTER_MAP
-          7. Video filter from VIDEO_FILTER_MAP
-          8. Stack edit function from STACK_EDIT_MAP (only ``drop_frames``
+          3. Plugin from entry points "playnano.filters"
+          4. Plugin from entry points "playnano.video_processing"
+          5. Filter from FILTER_MAP
+          6. Video filter from VIDEO_FILTER_MAP
+          7. Stack edit function from STACK_EDIT_MAP (only ``drop_frames``
              actually edits the stack, the other functions return lists of
              indices to be passed to ``drop_frames`` - this is done within the
              ProcessingPipeline)
+
+        Methods and attributes of the stack are not steps. Functions that are
+        not built in or installed as plugins are added to a pipeline with
+        ``ProcessingPipeline.add_filter(name, fn=...)`` or
+        ``ProcessingPipeline.add_video_processing(name, fn=...)``; the pipeline
+        keeps those itself.
 
         Parameters
         ----------
@@ -337,15 +342,14 @@ class AFMImageStack:
         Returns
         -------
         tuple[str, callable | None]
-            - step type: one of "clear", "mask", "method", "plugin", "filter",
+            - step type: one of "clear", "mask", "plugin", "filter",
               "video_filter", "video_plugin", "stack_edit"
             - callable implementing the step, or None if step_type == "clear".
 
         Raises
         ------
         ValueError
-            If the step name is not recognized among clear, masks, methods,
-            plugins, or filters.
+            If the step name is not a built-in step or an installed plugin.
         """
         # 1) Clear existing mask?
         if step == "clear":
@@ -355,12 +359,7 @@ class AFMImageStack:
         if step in MASK_MAP:
             return "mask", MASK_MAP[step]
 
-        # 3) Bound method on self? (e.g. a custom method on AFMImageStack)
-        method = getattr(self, step, None)
-        if callable(method):
-            return "method", method
-
-        # 4) Plugin filter entry point?
+        # 3) Plugin filter entry point?
         try:
             ep = next(
                 ep
@@ -373,7 +372,7 @@ class AFMImageStack:
             fn = ep.load()
             return "plugin", fn
 
-        # 5) Plugin 3D filter 'video processing'entry point?
+        # 4) Plugin 3D filter 'video processing' entry point?
         try:
             ep = next(
                 ep
@@ -386,19 +385,19 @@ class AFMImageStack:
             fn = ep.load()
             return "video_plugin", fn
 
-        # 6) Unmasked filter in FILTER_MAP?
+        # 5) Unmasked filter in FILTER_MAP?
         if step in FILTER_MAP:
             return "filter", FILTER_MAP[step]
 
-        # 7) Video processing step in VIDEO_FILTER_MAP?
+        # 6) Video processing step in VIDEO_FILTER_MAP?
         if step in VIDEO_FILTER_MAP:
             return "video_filter", VIDEO_FILTER_MAP[step]
 
-        # 8) Stack edit step ie. drop_frames?
+        # 7) Stack edit step ie. drop_frames?
         if step in STACK_EDIT_MAP:
             return "stack_edit", STACK_EDIT_MAP[step]
 
-        # 9) No match: list the step names, without private and dunder methods.
+        # 8) No match: list the step names.
         def names(items):
             return ", ".join(items) or "none"
 

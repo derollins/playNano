@@ -13,6 +13,7 @@ from matplotlib import colors
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 
+from playnano.afm_stack import AFMImageStack
 from playnano.gui import main
 from playnano.gui.widgets.viewer import ViewerWidget
 from playnano.gui.window import MainWindow
@@ -1354,3 +1355,20 @@ def test_importing_gui_leaves_root_logger_alone(module):
         [sys.executable, "-c", code], env=env, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_apply_filters_twice_gives_the_same_data(qtbot):
+    """Pressing F again processes the raw data again, not the result (#153)."""
+    data = np.random.default_rng(0).normal(size=(3, 16, 16))
+    stack = AFMImageStack(
+        data, 1.0, "height", "x.h5-jpk", [{"timestamp": float(i)} for i in range(3)]
+    )
+    wnd = MainWindow(stack, processing_steps=[("gaussian_filter", {"sigma": 2.0})])
+    qtbot.addWidget(wnd)
+    wnd._timer.stop()
+    wnd.apply_filters()
+    first = stack.data.copy()
+    wnd.apply_filters()
+    np.testing.assert_array_equal(stack.data, first)
+    wnd.close()
+    wnd.deleteLater()
