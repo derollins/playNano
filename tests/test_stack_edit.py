@@ -56,6 +56,13 @@ def test_drop_frames_negative_index(sample_stack):
         drop_frames(sample_stack, [-1])
 
 
+def test_drop_frames_refuses_to_drop_every_frame(sample_stack):
+    """Dropping every frame raises instead of leaving an empty stack."""
+    with pytest.raises(ValueError, match="empty stack"):
+        drop_frames(sample_stack, [4, 3, 2, 1, 0, 0])
+    assert drop_frames(sample_stack, [0, 1, 2, 3]).shape == (1, 2, 2)
+
+
 # ---------------------------------------------------------------------
 # drop_frame_range
 # ---------------------------------------------------------------------

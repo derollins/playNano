@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A Python example in the README's Quickstart**: load a video, level it, detect and track features, and
   see the recorded provenance. `tests/test_readme_example.py` runs the README's code on the example file,
   so the example keeps working.
+- **Custom steps, for trying out code before making it a plugin.** `ProcessingPipeline.add_filter(name,
+  fn=my_function, **params)` runs a function of your own on each frame, and `add_video_processing(name,
+  fn=my_function, **params)` on the whole stack. They are checked like any step, cannot use the name of a built-in
+  step or installed plugin, and are recorded with `"source": "custom"`, the function's module and name, its
+  `__version__` if it has one and a SHA-256 hash of its source, and listed in
+  `provenance["processing"]["custom_steps"]`. A warning each run says the results depend on that code. The
+  processing docs describe them under "Advanced", with a new "Write your own plugin" example for results others
+  should reproduce (#153).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 
@@ -34,6 +42,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and its title differed from `CITATION.cff`. It now gives the DOI, the same title as `CITATION.cff`, a `@software`
   BibTeX entry, and explains how to cite the version used. The docs have the same citation, in a new
   "Citing playNano" section of the introduction, linked from the home page.
+- **Running a pipeline again no longer processes the processed data (changes results).** A second `run()`, a
+  second press of Apply Filters (F) in the GUI, or processing a saved NPZ or HDF5 bundle again applied the steps
+  to the result of the first run, while provenance described one run; frames were dropped twice. Every run now
+  starts from `stack.processed["raw"]` and the frame metadata from before any frames were removed, and removes the
+  previous run's `step_*` results. A stack with recorded processing but no raw data (for example from an OME-TIFF
+  bundle) is processed from its current data, with a warning, and the earlier steps are kept in
+  `provenance["processing"]["earlier_steps"]` (#153).
+- **The mask is cleared when a step changes the frames (changes results).** After `align_frames`,
+  `rolling_frame_align` (including `pad` mode, which also enlarges the frames), `crop_square` or
+  `intersection_crop`, the active mask kept the old frame size: filters with a masked version failed, and others
+  ignored the mask without saying so. A video processing step that changes the frame size, the two alignment steps
+  (which move frame content even when the size is unchanged) and every stack edit now clear the active mask, with
+  a warning naming the step, and the step's record has `mask_cleared: True`. Add a mask after the step if later
+  filters need one (#153).
+- **Stack edits after the first use the current frames.** `drop_final_frames`, `drop_frame_range` and
+  `select_frames` were given the frames from before the run, so a second edit failed or removed the wrong frames
+  (#153).
+- **A stack edit can no longer remove every frame.** `drop_frames` (and the edits that use it) raised no error and
+  left a stack with no frames; it now raises `ValueError` (#153).
 - **Failed processing steps are no longer recorded as successful (changes results).** A step that raised an
   error was skipped: its input was returned unchanged and provenance recorded the step, with its parameters, as if
   it had run. For example, `align_frames` with `reference_frame=99` on a 6-frame stack left the data unchanged
@@ -77,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a 3D array with the same number of frames; anything `numpy.asarray` converts to such an array is accepted. These
   rules, and why only video processing steps can change the frame size, are documented in "What each type of step
   takes and returns" in the processing docs (#150).
+- **Only processing steps are steps.** Any `AFMImageStack` method or attribute (for example `restore_raw` or
+  `get_frame`) was accepted as a per-frame step, and a function attached to a stack was run under its attribute
+  name without being recorded as custom. Pass such functions to the pipeline instead: replace
+  `setattr(stack, "my_step", my_function)` and `add_filter("my_step")` with
+  `add_filter("my_step", fn=my_function)` (#153).
+- **Data set by hand after a run is not what the next run processes.** Because every run starts from
+  `stack.processed["raw"]`, `stack.data = new_data` followed by a pipeline run processes the raw data. Make a new
+  `AFMImageStack` from `new_data` instead (#153).
 - **`AFMImageStack.file_path` is always a `pathlib.Path`.** Stacks from instrument readers stored a `str` and
   stacks from bundles a `Path`. Code that uses string methods on it should use `str(stack.file_path)` (#148).
 

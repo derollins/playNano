@@ -7,6 +7,7 @@ indices of the frames to drop; in a
 passed to :func:`drop_frames`, so every edit is recorded the same way in the
 provenance. The pipeline also removes the matching entries from the stack's
 frame metadata and keeps a copy of the metadata from before the first edit.
+An edit that would remove every frame raises ``ValueError``.
 
 - :func:`drop_frames` removes the given frames.
 - :func:`drop_frame_range` drops the frames from ``start`` up to, but not
@@ -44,7 +45,15 @@ def drop_frames(data: np.ndarray, indices_to_drop: list[int]) -> np.ndarray:
     Raises
     ------
     ValueError
-        If ``data`` is not 3D or an index is outside ``0 .. n_frames - 1``.
+        If ``data`` is not 3D, an index is outside ``0 .. n_frames - 1``, or
+        every frame would be dropped.
+
+    Notes
+    -----
+    Refusing to drop every frame was added without changing the version
+    (0.1.0): it only affects input that used to give an empty stack. The other
+    stack edits in this module reach this check through the pipeline, which
+    passes their indices to this function.
     """
     if data.ndim != 3:
         raise ValueError(f"Expected a 3D array, got {data.ndim}D.")
@@ -54,6 +63,11 @@ def drop_frames(data: np.ndarray, indices_to_drop: list[int]) -> np.ndarray:
     if any(i < 0 or i >= n_frames for i in indices_to_drop):
         raise ValueError(
             f"Indices out of range for {n_frames} frames: {indices_to_drop}"
+        )
+    if n_frames > 0 and len(indices_to_drop) == n_frames:
+        raise ValueError(
+            f"Dropping all {n_frames} frames would leave an empty stack; keep at "
+            "least one frame."
         )
 
     keep_mask = np.ones(n_frames, dtype=bool)

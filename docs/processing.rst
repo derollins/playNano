@@ -105,6 +105,30 @@ executed in order, and results are tracked with metadata to ensure reproducibili
 After execution, the :attr:`~playnano.afm_stack.AFMImageStack.data` attribute is
 updated with the final processed array.
 
+Running a pipeline again
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Every run starts from the raw data, so running a pipeline twice gives the same result
+as running it once, and the provenance always describes how the current data was
+made. Before the first step, the pipeline:
+
+- starts from ``stack.processed["raw"]`` if it exists (from an earlier run, or a
+  saved NPZ or HDF5 bundle), and otherwise saves the current data there first;
+- puts back the frame metadata from before any frames were removed;
+- removes the previous run's ``step_*`` results from ``stack.processed`` and
+  ``stack.masks``.
+
+This also applies to the **Apply Filters (F)** button in the GUI. A stack whose
+provenance lists processing steps but which has no raw data (for example one loaded
+from an OME-TIFF bundle) is processed from its current data, with a warning, and the
+earlier step records are kept in ``stack.provenance["processing"]["earlier_steps"]``.
+
+Because each run starts from ``stack.processed["raw"]``, data set by hand with
+``stack.data = ...`` after a run is not what the next run processes: make a new
+:class:`~playnano.afm_stack.AFMImageStack` from it instead. Results in
+``stack.analysis`` are kept, with a warning that they were computed from the earlier
+data.
+
 Operation Types
 ^^^^^^^^^^^^^^^
 
@@ -120,7 +144,17 @@ Operation Types
 - **Stack Edits (AFMImageStack-level operations)** — remove frames (``drop_frames``,
   ``drop_frame_range``, ``select_frames``, ``drop_final_frames``). The helpers return
   the indices of the frames to drop, and the pipeline removes those frames and updates
-  the metadata and timestamps to match.
+  the metadata and timestamps to match. An edit that would remove every frame raises
+  an error.
+
+**Masks after cropping, alignment and frame removal.** A mask only fits the frames it
+was made from. A video processing step that changes the frame size (``crop_square``,
+``intersection_crop``, and ``align_frames`` or ``rolling_frame_align`` in any mode
+with non-zero shifts, including ``pad``), ``align_frames`` and ``rolling_frame_align``
+even when the size is unchanged, and every stack edit clear the active mask. If a
+mask was active, a warning names the step and its record has ``mask_cleared: True``.
+Add a mask after the step if later filters need one. Masks already stored in
+``stack.masks`` are kept as they were made.
 
 What each type of step takes and returns
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -179,6 +213,10 @@ Provenance information is stored in ``stack.provenance["processing"]`` (see
 
 - ``steps`` — ordered list of step records (parameters, versions, timestamps, etc.)
 - ``keys_by_name`` — maps operation names to their snapshot keys.
+- ``custom_steps`` — the custom steps used in the run (see `Custom steps`_), or an
+  empty list.
+- ``earlier_steps`` — only for stacks processed again without raw data (see
+  `Running a pipeline again`_).
 
 This ensures all transformations are traceable and reproducible.
 
@@ -244,6 +282,61 @@ Example plugin function:
 
 When the package with this plugin is installed in the same environment as **playNano**,
 it appears in the same CLI/API list as the built-in filters.
+
+A plugin cannot replace a built-in step: give it a name of its own.
+
+Write your own plugin
+"""""""""""""""""""""
+
+A plugin can be a small local package; it does not have to be published. For example,
+a folder ``my-afm-steps`` containing:
+
+.. code-block:: text
+
+   my-afm-steps/
+       pyproject.toml
+       my_afm_steps/
+           __init__.py
+
+with ``my_afm_steps/__init__.py``:
+
+.. code-block:: python
+
+   import numpy as np
+
+   __version__ = "0.1.0"
+
+
+   def subtract_median(frame: np.ndarray, offset: float = 0.0) -> np.ndarray:
+       """Subtract the frame's median height, then add ``offset`` (nm)."""
+       return frame - np.nanmedian(frame) + offset
+
+and ``pyproject.toml``:
+
+.. code-block:: toml
+
+   [build-system]
+   requires = ["setuptools>=61"]
+   build-backend = "setuptools.build_meta"
+
+   [project]
+   name = "my-afm-steps"
+   version = "0.1.0"
+   dependencies = ["numpy"]
+
+   [project.entry-points."playnano.filters"]
+   subtract_median = "my_afm_steps:subtract_median"
+
+Install it into the environment that has playNano, from the folder above it:
+
+.. code-block:: bash
+
+   pip install -e my-afm-steps
+
+``subtract_median`` can then be used like any built-in step, by name, in
+``--processing``, processing files, the wizard and ``add_filter``. Keep the package
+under version control and raise its version when the function changes, so results
+can be traced to the code that made them.
 
 These packages have the required entry points and can be installed to add steps:
 
@@ -332,7 +425,9 @@ After execution, the following are available:
   filter's record has ``masked``: ``True`` when a mask was active and the filter's
   masked version ran (its ``masked_function``, ``version`` and ``function_module``
   are then those of the masked version), ``False`` when the filter ran on the whole
-  frame, including when a mask was active but the filter has no masked version
+  frame, including when a mask was active but the filter has no masked version.
+  A step that cleared the active mask has ``mask_cleared: True``. Custom steps also
+  have ``source: "custom"``, ``function`` and ``code_sha256`` (see `Custom steps`_)
 - ``stack.provenance["environment"]`` — runtime metadata (Python/OS/package versions)
 
 These enable complete reproducibility and intermediate inspection.
@@ -402,10 +497,78 @@ fails when it runs:
 On the command line, ``playnano process`` prints the message and exits with status
 1; add ``--log-level DEBUG`` to see the traceback.
 
+Advanced
+--------
+
+Custom steps
+^^^^^^^^^^^^
+
+A custom step runs a function of your own in a pipeline without packaging it as a
+plugin. It is meant for trying out a new filter in your own code before making it a
+`plugin <Write your own plugin_>`_, not for general use, and it has costs:
+
+- the results depend on code that playNano cannot install, so others can only
+  reproduce them if you share that code;
+- provenance records only the function's name and a hash of its source, and a
+  warning says so each time the pipeline runs;
+- custom steps can only be used from Python, not from the command line, processing
+  files, the wizard or the GUI.
+
+For results others should reproduce, such as published figures, write a plugin.
+
+A per-frame function is added with ``add_filter`` and ``fn``; a function of the whole
+stack with ``add_video_processing``:
+
+.. code-block:: python
+
+   import numpy as np
+
+   from playnano.processing.pipeline import ProcessingPipeline
+
+
+   def subtract_median(frame, offset=0.0):
+       return frame - np.nanmedian(frame) + offset
+
+
+   def subtract_first_frame(stack):
+       return stack - stack[0]
+
+
+   (ProcessingPipeline(stack)
+    .add_filter("remove_plane")
+    .add_filter("subtract_median", fn=subtract_median, offset=1.0)
+    .add_video_processing("subtract_first_frame", fn=subtract_first_frame)
+    .run())
+
+A custom step follows the same rules as a built-in step or plugin of its type (see
+`What each type of step takes and returns`_): its parameters are checked when it is
+added, its output is checked when it runs, a failure stops the run, and its result is
+stored in ``stack.processed``. In addition:
+
+- its name cannot be ``clear``, a built-in step or an installed plugin, so a custom
+  step can never replace one; and one name can only be used for one function in a
+  pipeline. Once added, it can be added again by name alone;
+- its function cannot have a parameter called ``fn``;
+- the mask is not passed to custom filters: they run on the whole frame and their
+  record has ``masked: False``. A custom filter can make its own mask;
+- a custom video step that changes the frame size clears the mask, as built-in steps
+  do; one that moves frame content without changing the size cannot be detected, so
+  add a new mask after it if later filters need one;
+- custom masks and stack edits are not supported.
+
+Its step record has ``source: "custom"``, ``function`` (module and name, for example
+``"my_analysis.subtract_median"``), ``version`` (the function's ``__version__`` if it
+has one) and ``code_sha256``, a SHA-256 hash of the function's source code. The hash
+shows whether the code you have now is the code that ran; it covers only the
+function's own source, not functions it calls, and is ``None`` when the source cannot
+be read (for example a function made with ``exec``). Each custom step used is also
+listed once in ``stack.provenance["processing"]["custom_steps"]``.
+
 Tips & Troubleshooting
 ----------------------
 
-- If a ``raw`` snapshot is missing, check if it was loaded from an existing bundle.
+- If a ``raw`` snapshot is missing, check if it was loaded from an existing bundle;
+  OME-TIFF bundles do not keep it (see `Running a pipeline again`_).
 - If a plugin does not appear in the CLI, verify that its entry point group is
   ``playnano.filters`` (2D frame operations) or ``playnano.video_processing``
   (3D stack operations).

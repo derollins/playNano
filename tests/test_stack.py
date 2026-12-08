@@ -579,9 +579,20 @@ def test_frames_with_metadata_skips_none_frame(caplog):
     assert "Frame 1 is None and skipped" in caplog.text
 
 
-def test_resolve_step_method_returns_bound_method():
-    """Test that resolve_step method returns method."""
-    # Set up a basic stack
+@pytest.mark.parametrize(
+    "name",
+    [
+        "get_frame",
+        "get_frames",
+        "restore_raw",
+        "time_for_frame",
+        "channel_for_frame",
+        "export_processing_log",
+        "load_data",
+    ],
+)
+def test_stack_methods_are_not_steps(name):
+    """Methods of the stack are not processing steps."""
     stack = AFMImageStack(
         data=np.ones((2, 4, 4)),
         pixel_size_nm=1.0,
@@ -589,13 +600,8 @@ def test_resolve_step_method_returns_bound_method():
         file_path="dummy",
         frame_metadata=[{"timestamp": 0.0}, {"timestamp": 1.0}],
     )
-
-    # 'get_frame' is a real method on AFMImageStack
-    step_type, fn = stack._resolve_step("get_frame")
-
-    assert step_type == "method"
-    assert callable(fn)
-    assert fn.__name__ == "get_frame"
+    with pytest.raises(ValueError, match="Unrecognized step"):
+        stack._resolve_step(name)
 
 
 def test_resolve_step_plugin(monkeypatch):
@@ -825,8 +831,8 @@ def test_numpy_drop_indices_can_be_saved_in_bundles(tmp_path):
     assert load_npz_bundle(tmp_path / "s.npz").get_frame_times() == [1.0, 3.0, 5.0]
 
 
-def test_pipeline_finds_custom_step_attached_to_stack():
-    """A function attached to the stack with setattr is found by the pipeline."""
+def test_function_attached_to_stack_is_not_a_step():
+    """A function attached with setattr is not found; pass it with fn= (#153)."""
     from playnano.processing.pipeline import ProcessingPipeline
 
     stack = _plain_stack(2)
@@ -834,9 +840,12 @@ def test_pipeline_finds_custom_step_attached_to_stack():
     def add_ten(frame):
         return frame + 10.0
 
-    stack.add_ten = add_ten  # as the MLKL notebooks attach custom steps
+    stack.add_ten = add_ten
+    with pytest.raises(ValueError, match="Unrecognized step 'add_ten'"):
+        ProcessingPipeline(stack).add_filter("add_ten")
+
     before = stack.data.copy()
-    ProcessingPipeline(stack).add_filter("add_ten").run()
+    ProcessingPipeline(stack).add_filter("add_ten", fn=add_ten).run()
     np.testing.assert_allclose(stack.data, before + 10.0)
 
 

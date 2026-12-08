@@ -2502,3 +2502,37 @@ def test_bundles_save_to_a_string_path(tmp_path, save, load, suffix):
     save(str(tmp_path / "out" / "stack"), stack)
     back = load(tmp_path / "out" / f"stack{suffix}")
     assert back.get_frame_times() == [0.0, 1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    "save, load, suffix",
+    [
+        (save_npz_bundle, load_npz_bundle, ".npz"),
+        (save_h5_bundle, load_h5_bundle, ".h5"),
+    ],
+)
+def test_reprocessing_a_saved_bundle_matches_processing_the_file(
+    resource_path, tmp_path, save, load, suffix
+):
+    """Processing a saved bundle again starts from its raw frames."""
+
+    def pipeline(stack):
+        return (
+            ProcessingPipeline(stack)
+            .add_filter("remove_plane")
+            .add_filter("drop_frames", indices_to_drop=[0])
+            .add_filter("zero_mean")
+        )
+
+    stack = AFMImageStack.load_data(resource_path / "sample_0.h5-jpk")
+    pipeline(stack).run()
+    reference = stack.data.copy()
+    save(tmp_path / "bundle", stack)
+
+    reloaded = load(tmp_path / f"bundle{suffix}")
+    pipeline(reloaded).run()
+
+    assert reloaded.data.shape == reference.shape
+    # Bundles store float32, so the raw frames differ from the file's by rounding.
+    np.testing.assert_allclose(reloaded.data, reference, atol=1e-4)
+    assert len(reloaded.frame_metadata) == reference.shape[0]

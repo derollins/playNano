@@ -1260,3 +1260,499 @@ def test_masked_record_uses_masked_version_number(monkeypatch):
     ).run()
     record = stack.provenance["processing"]["steps"][1]
     assert record["masked"] is True and record["version"] == "9.9.9"
+
+
+# --- Pipeline state: masks, reruns and frame counts ---
+
+
+def _shifted_stack(n: int = 6, shift: bool = True) -> AFMImageStack:
+    """Return an n-frame 64 x 64 stack with a raised square, frame i rolled by i px."""
+    base = np.random.default_rng(0).normal(size=(64, 64))
+    base[20:30, 20:30] += 5
+    data = np.stack([np.roll(base, i if shift else 0, axis=1) for i in range(n)])
+    return AFMImageStack(
+        data,
+        1.0,
+        "height_trace",
+        "demo.h5-jpk",
+        [{"timestamp": float(i)} for i in range(n)],
+    )
+
+
+def _mask_warnings(caplog) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if "active mask" in record.getMessage()
+    ]
+
+
+def test_mask_cleared_when_video_step_changes_frame_shape(caplog):
+    """A step that changes the frame size clears the mask with a warning."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("align_frames", mode="crop")
+        .add_filter("zero_mean")
+        .run()
+    )
+    steps = stack.provenance["processing"]["steps"]
+    assert stack.data.shape[:2] == (6, 64)
+    assert stack.data.shape[2] < 64
+    (warning_message,) = _mask_warnings(caplog)
+    assert "'align_frames' changed the frame size from 64 x 64" in warning_message
+    assert steps[1]["mask_cleared"] is True
+    assert steps[2]["masked"] is False
+    # The mask as it was made is kept.
+    assert stack.masks["step_1_mask_threshold"].shape == (6, 64, 64)
+
+
+def test_mask_cleared_after_align_frames_pad(caplog):
+    """Pad mode also changes the frame size, so the mask is cleared."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("align_frames", mode="pad")
+        .add_filter("zero_mean")
+        .run()
+    )
+    assert stack.data.shape[2] > 64
+    assert len(_mask_warnings(caplog)) == 1
+    assert stack.provenance["processing"]["steps"][2]["masked"] is False
+
+
+def test_mask_cleared_after_alignment_without_shifts(caplog):
+    """Alignment clears the mask even when the frame size is unchanged."""
+    stack = _shifted_stack(shift=False)
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("align_frames", mode="pad")
+        .add_filter("zero_mean")
+        .run()
+    )
+    assert stack.data.shape == (6, 64, 64)
+    (warning_message,) = _mask_warnings(caplog)
+    assert "aligned the frames" in warning_message
+    assert stack.provenance["processing"]["steps"][1]["mask_cleared"] is True
+
+
+def test_video_step_keeping_the_frames_keeps_the_mask(caplog):
+    """A video step that keeps the frame size and is not alignment keeps the mask."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("replace_nan")
+        .add_filter("zero_mean")
+        .run()
+    )
+    steps = stack.provenance["processing"]["steps"]
+    assert _mask_warnings(caplog) == []
+    assert "mask_cleared" not in steps[1]
+    assert steps[2]["masked"] is True
+
+
+def test_stack_edit_with_active_mask_warns(caplog):
+    """A stack edit clears the mask; with one active, it says so."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("drop_frames", indices_to_drop=[0])
+        .add_filter("zero_mean")
+        .run()
+    )
+    (warning_message,) = _mask_warnings(caplog)
+    assert "'drop_frames' removed frames" in warning_message
+    steps = stack.provenance["processing"]["steps"]
+    assert steps[1]["mask_cleared"] is True
+    assert steps[2]["masked"] is False
+
+
+def test_second_stack_edit_sees_frames_after_first_edit():
+    """Each stack edit is given the frames left by the previous step."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_filter("drop_frames", indices_to_drop=[0, 1])
+        .add_filter("drop_final_frames", n_frames_to_drop=1)
+        .run()
+    )
+    assert stack.data.shape[0] == 3
+    assert stack.get_frame_times() == [2.0, 3.0, 4.0]
+
+
+@pytest.mark.parametrize(
+    "name, kwargs",
+    [
+        ("drop_frames", {"indices_to_drop": list(range(6))}),
+        ("drop_final_frames", {"n_frames_to_drop": 6}),
+        ("drop_frame_range", {"start": 0, "end": 6}),
+        ("select_frames", {"keep_indices": []}),
+    ],
+)
+def test_stack_edit_that_removes_every_frame_raises(name, kwargs):
+    """No stack edit can leave an empty stack; the stack is left unchanged."""
+    stack = _shifted_stack()
+    before = stack.data.copy()
+    with pytest.raises(ProcessingError) as raised_error:
+        ProcessingPipeline(stack).add_filter(name, **kwargs).run()
+    assert isinstance(raised_error.value.__cause__, ValueError)
+    assert "empty stack" in str(raised_error.value)
+    np.testing.assert_array_equal(stack.data, before)
+    assert len(stack.frame_metadata) == 6
+
+
+def _records_without_times(stack):
+    return [
+        {field: value for field, value in step_record.items() if field != "timestamp"}
+        for step_record in stack.provenance["processing"]["steps"]
+    ]
+
+
+def test_running_twice_gives_the_same_data_as_once():
+    """A second run starts from the raw data, not the first run's result."""
+    once = _shifted_stack()
+    ProcessingPipeline(once).add_filter("gaussian_filter", sigma=2).run()
+
+    twice = _shifted_stack()
+    pipeline = ProcessingPipeline(twice).add_filter("gaussian_filter", sigma=2)
+    pipeline.run()
+    pipeline.run()
+
+    np.testing.assert_array_equal(twice.data, once.data)
+    assert sorted(twice.processed) == sorted(once.processed)
+    assert _records_without_times(twice) == _records_without_times(once)
+
+
+def test_rerun_removes_step_keys_from_the_previous_run():
+    """Results of the previous run's steps are removed before a new run."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_filter("remove_plane")
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("polynomial_flatten", order=2)
+        .run()
+    )
+    ProcessingPipeline(stack).add_filter("zero_mean").run()
+    assert sorted(stack.processed) == ["raw", "step_1_zero_mean"]
+    assert stack.masks == {}
+    assert len(stack.provenance["processing"]["steps"]) == 1
+
+
+def test_rerun_after_frame_drop_restores_frame_metadata():
+    """Each run starts from the frame metadata before any frames were removed."""
+    stack = _shifted_stack()
+    pipeline = ProcessingPipeline(stack).add_filter("drop_frames", indices_to_drop=[0])
+    pipeline.run()
+    pipeline.run()
+    assert stack.data.shape[0] == 5
+    assert stack.get_frame_times() == [1.0, 2.0, 3.0, 4.0, 5.0]
+
+
+def test_failed_rerun_restores_previous_result():
+    """A failed run after a good one leaves the good run's state."""
+    stack = _shifted_stack()
+    ProcessingPipeline(stack).add_filter("drop_frames", indices_to_drop=[0]).run()
+    good = {
+        "data": stack.data.copy(),
+        "processed": sorted(stack.processed),
+        "masks": sorted(stack.masks),
+        "frame_metadata": list(stack.frame_metadata),
+        "state_backups": sorted(stack.state_backups),
+        "steps": _records_without_times(stack),
+    }
+
+    def broken(frame):
+        raise RuntimeError("boom")
+
+    with pytest.raises(ProcessingError, match="boom"):
+        ProcessingPipeline(stack).add_filter("broken", fn=broken).run()
+
+    np.testing.assert_array_equal(stack.data, good["data"])
+    assert sorted(stack.processed) == good["processed"]
+    assert sorted(stack.masks) == good["masks"]
+    assert stack.frame_metadata == good["frame_metadata"]
+    assert sorted(stack.state_backups) == good["state_backups"]
+    assert _records_without_times(stack) == good["steps"]
+
+
+def test_rerun_without_raw_keeps_earlier_steps(caplog):
+    """A processed stack without raw data is processed from its current data."""
+    stack = _shifted_stack()
+    earlier = [{"index": 1, "name": "remove_plane", "step_type": "filter"}]
+    stack.provenance["processing"]["steps"] = list(earlier)
+    before = stack.data.copy()
+
+    ProcessingPipeline(stack).add_filter("zero_mean").run()
+
+    assert "has no raw data" in caplog.text
+    proc = stack.provenance["processing"]
+    assert proc["earlier_steps"] == earlier
+    assert [s["name"] for s in proc["steps"]] == ["zero_mean"]
+    np.testing.assert_array_equal(stack.processed["raw"], before)
+
+    # A second run keeps the earlier steps: the raw data is still processed data.
+    ProcessingPipeline(stack).add_filter("zero_mean").run()
+    assert stack.provenance["processing"]["earlier_steps"] == earlier
+
+
+def test_rerun_with_raw_but_no_metadata_backup_raises():
+    """Raw data with more frames than the metadata, and no backup, cannot rerun."""
+    stack = _shifted_stack()
+    ProcessingPipeline(stack).add_filter("drop_frames", indices_to_drop=[0]).run()
+    stack.state_backups.clear()
+    with pytest.raises(ProcessingError, match="has 6 frames but the frame metadata"):
+        ProcessingPipeline(stack).add_filter("zero_mean").run()
+    assert stack.data.shape[0] == 5
+
+
+def test_reprocessing_warns_about_existing_analysis(caplog):
+    """Analysis results from before a processing run are kept, with a warning."""
+    stack = _shifted_stack()
+    stack.analysis = {"step_1_feature_detection": {}}
+    ProcessingPipeline(stack).add_filter("zero_mean").run()
+    assert "stack.analysis holds results" in caplog.text
+    assert "step_1_feature_detection" in stack.analysis
+
+
+# --- Custom steps ---
+
+
+def add_ten(frame, amount=10.0):
+    """Add a constant to a frame (a custom per-frame step for the tests)."""
+    return frame + amount
+
+
+def subtract_first(stack):
+    """Subtract the first frame from every frame (a custom video step)."""
+    return stack - stack[0]
+
+
+def test_custom_filter_runs_per_frame_and_is_recorded():
+    """A function given with fn= runs on each frame and is marked as custom."""
+    import hashlib
+    import inspect
+
+    stack = _shifted_stack()
+    before = stack.data.copy()
+    ProcessingPipeline(stack).add_filter("add_ten", fn=add_ten, amount=5.0).run()
+
+    np.testing.assert_allclose(stack.data, before + 5.0)
+    (step_record,) = stack.provenance["processing"]["steps"]
+    assert step_record["step_type"] == "custom"
+    assert step_record["source"] == "custom"
+    assert step_record["function"] == f"{__name__}.add_ten"
+    assert step_record["params"] == {"amount": 5.0}
+    assert step_record["masked"] is False
+    assert step_record["processed_key"] == "step_1_add_ten"
+    expected = hashlib.sha256(inspect.getsource(add_ten).encode("utf-8")).hexdigest()
+    assert step_record["code_sha256"] == expected
+
+
+def test_custom_filter_ignores_the_mask_and_says_so():
+    """The mask is not passed to custom filters; the record says unmasked."""
+    stack = _shifted_stack()
+    before = stack.data.copy()
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_filter("add_ten", fn=add_ten)
+        .run()
+    )
+    np.testing.assert_allclose(stack.data, before + 10.0)
+    assert stack.provenance["processing"]["steps"][1]["masked"] is False
+
+
+def test_custom_step_without_source_has_no_hash():
+    """A function whose source cannot be read is recorded without a hash."""
+    namespace: dict = {}
+    exec("def made_here(frame):\n    return frame * 2\n", namespace)
+    stack = _shifted_stack()
+    ProcessingPipeline(stack).add_filter("double", fn=namespace["made_here"]).run()
+    (step_record,) = stack.provenance["processing"]["steps"]
+    assert step_record["code_sha256"] is None
+    assert step_record["function"].endswith("made_here")
+
+
+def test_custom_steps_summary():
+    """custom_steps lists each custom step once; empty without custom steps."""
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_filter("add_ten", fn=add_ten)
+        .add_filter("zero_mean")
+        .add_filter("add_ten")  # added again by name alone
+        .add_video_processing("subtract_first", fn=subtract_first)
+        .run()
+    )
+    summary = stack.provenance["processing"]["custom_steps"]
+    assert [(s["name"], s["kind"]) for s in summary] == [
+        ("add_ten", "filter"),
+        ("subtract_first", "video_processing"),
+    ]
+    assert set(summary[0]) == {"name", "kind", "function", "version", "code_sha256"}
+
+    plain = _shifted_stack()
+    ProcessingPipeline(plain).add_filter("zero_mean").run()
+    assert plain.provenance["processing"]["custom_steps"] == []
+
+
+def test_custom_step_warning_once_per_run(caplog):
+    """One warning per run names all the custom steps."""
+    stack = _shifted_stack()
+    pipeline = (
+        ProcessingPipeline(stack)
+        .add_filter("add_ten", fn=add_ten)
+        .add_filter("add_ten")
+        .add_video_processing("subtract_first", fn=subtract_first)
+    )
+    pipeline.run()
+    pipeline.run()
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if "custom steps" in record.getMessage()
+    ]
+    assert len(warnings) == 2
+    assert "(add_ten, subtract_first)" in warnings[0]
+
+
+def test_custom_function_with_fn_parameter_is_rejected():
+    """A custom function cannot take a parameter called fn."""
+    from playnano.errors import StepParameterError
+
+    def uses_fn(frame, fn=1):
+        return frame
+
+    with pytest.raises(StepParameterError, match="parameter called 'fn'"):
+        ProcessingPipeline(_shifted_stack()).add_filter("uses_fn", fn=uses_fn)
+
+
+@pytest.mark.parametrize(
+    "name", ["zero_mean", "mask_threshold", "align_frames", "clear"]
+)
+def test_custom_step_named_like_builtin_raises(name):
+    """Built-in step names cannot be replaced by a custom function."""
+    pipeline = ProcessingPipeline(_shifted_stack())
+    with pytest.raises(ValueError, match="already a playNano step"):
+        pipeline.add_filter(name, fn=add_ten)
+    with pytest.raises(ValueError, match="already a playNano step"):
+        pipeline.add_video_processing(name, fn=subtract_first)
+    assert pipeline.steps == []
+
+
+def test_custom_step_named_like_plugin_raises(monkeypatch):
+    """Installed plugin step names cannot be replaced either."""
+    stack = _shifted_stack()
+    real = stack._resolve_step
+
+    def resolve(name):
+        if name == "plugin_step":
+            return "plugin", add_ten
+        return real(name)
+
+    monkeypatch.setattr(stack, "_resolve_step", resolve)
+    with pytest.raises(ValueError, match="already a playNano step"):
+        ProcessingPipeline(stack).add_filter("plugin_step", fn=add_ten)
+
+
+def test_custom_name_reused_with_another_function_raises():
+    """One name, one function per pipeline."""
+    pipeline = ProcessingPipeline(_shifted_stack()).add_filter("step", fn=add_ten)
+    pipeline.add_filter("step", fn=add_ten)  # same function: fine
+    with pytest.raises(ValueError, match="different function"):
+        pipeline.add_filter("step", fn=subtract_first)
+    with pytest.raises(ValueError, match="different function"):
+        pipeline.add_video_processing("step", fn=add_ten)
+
+
+def test_custom_step_parameters_and_output_are_checked():
+    """Custom steps get the same parameter and output checks as built-ins."""
+    from playnano.errors import StepParameterError
+
+    pipeline = ProcessingPipeline(_shifted_stack())
+    with pytest.raises(StepParameterError, match="Its parameters are: amount"):
+        pipeline.add_filter("add_ten", fn=add_ten, ammount=1.0)
+
+    def returns_none(frame):
+        return None
+
+    with pytest.raises(ProcessingError, match="frame 0"):
+        ProcessingPipeline(_shifted_stack()).add_filter("bad", fn=returns_none).run()
+
+
+def test_custom_step_fn_must_be_callable():
+    """Test that fn must be a function."""
+    with pytest.raises(TypeError, match="fn must be a function"):
+        ProcessingPipeline(_shifted_stack()).add_filter("x", fn=3)
+
+
+def test_add_mask_with_fn_raises():
+    """Test that custom mask functions are not supported."""
+    with pytest.raises(TypeError, match="custom mask functions are not supported"):
+        ProcessingPipeline(_shifted_stack()).add_mask("my_mask", fn=add_ten)
+
+
+def test_custom_video_step_runs_on_the_whole_array_and_is_recorded():
+    """A custom video step is given the whole stack and marked as custom."""
+    stack = _shifted_stack()
+    ProcessingPipeline(stack).add_video_processing(
+        "subtract_first", fn=subtract_first
+    ).run()
+    np.testing.assert_array_equal(stack.data[0], 0.0)
+    (step_record,) = stack.provenance["processing"]["steps"]
+    assert step_record["step_type"] == "custom_video"
+    assert step_record["source"] == "custom"
+    assert step_record["function"] == f"{__name__}.subtract_first"
+    assert step_record["metadata"] == {}
+
+
+def test_custom_video_step_metadata_is_stored():
+    """Metadata returned with the array is stored in the step record."""
+
+    def with_metadata(stack, shift=1):
+        return stack, {"shift": shift}
+
+    stack = _shifted_stack()
+    ProcessingPipeline(stack).add_video_processing(
+        "meta", fn=with_metadata, shift=2
+    ).run()
+    assert stack.provenance["processing"]["steps"][0]["metadata"] == {"shift": 2}
+
+
+def test_custom_video_step_wrong_frame_count_raises():
+    """A custom video step must keep the number of frames."""
+
+    def drops_one(stack):
+        return stack[1:]
+
+    stack = _shifted_stack()
+    before = stack.data.copy()
+    with pytest.raises(ProcessingError, match="returned 5 frames"):
+        ProcessingPipeline(stack).add_video_processing("drops", fn=drops_one).run()
+    np.testing.assert_array_equal(stack.data, before)
+
+
+def test_custom_video_step_that_crops_clears_the_mask(caplog):
+    """A custom video step that changes the frame size clears the mask."""
+
+    def crop(stack):
+        return stack[:, 2:-2, 2:-2]
+
+    stack = _shifted_stack()
+    (
+        ProcessingPipeline(stack)
+        .add_mask("mask_threshold", threshold=1.0)
+        .add_video_processing("crop", fn=crop)
+        .add_filter("zero_mean")
+        .run()
+    )
+    assert stack.data.shape == (6, 60, 60)
+    (warning_message,) = _mask_warnings(caplog)
+    assert "'crop' changed the frame size from 64 x 64 to 60 x 60" in warning_message
+    assert stack.provenance["processing"]["steps"][2]["masked"] is False
