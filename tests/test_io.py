@@ -150,7 +150,7 @@ def test_numeric_extension_treated_as_spm(tmp_path):
     assert loader is fake_loader
 
 
-def test_load_spm_folder_handles_numeric_extensions(tmp_path):
+def test_load_spm_folder_handles_numeric_extensions(tmp_path, monkeypatch):
     """Test that load_spm_folder can handle numeric extensions like .001."""
     # Create dummy .001 file
     test_file = tmp_path / "frame.001"
@@ -164,7 +164,12 @@ def test_load_spm_folder_handles_numeric_extensions(tmp_path):
 
     from playnano.io.formats import read_spm_folder
 
-    read_spm_folder.spm.load_spm = lambda f, channel: (dummy_img, dummy_pixel_size)
+    # monkeypatch, so AFMReader's real load_spm is restored for later tests
+    monkeypatch.setattr(
+        read_spm_folder.spm,
+        "load_spm",
+        lambda f, channel: (dummy_img, dummy_pixel_size),
+    )
 
     # Load
     stack = load_spm_folder(tmp_path, channel="Height")

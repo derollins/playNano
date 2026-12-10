@@ -277,13 +277,44 @@ def _jpk_pixel_to_nm_scaling_h5(measurement_group: h5py.Group) -> float:
         if ilength == 0:
             raise ValueError("Pixel count (ilength) is zero; cannot compute scaling.")
 
-        return (ulength / ilength) * 1e9
+        # A negative length marks a flipped axis; the size is its magnitude.
+        return (abs(ulength) / ilength) * 1e9
 
     except KeyError as e:
         missing = e.args[0]
         raise KeyError(
             f"Missing required attribute '{missing}' in HDF5 measurement group."
         ) from e
+
+
+def _jpk_slow_axis_pixel_size_h5(measurement_group: h5py.Group) -> float | None:
+    """
+    Return the pixel size along the slow-scan (Y) axis, in nm.
+
+    This is the slow-axis scan length (``position-pattern.grid.vlength``, in
+    metres) divided by the number of lines (``position-pattern.grid.jlength``).
+
+    Parameters
+    ----------
+    measurement_group : h5py.Group
+        HDF5 group of the measurement (e.g. '/Measurement_000').
+
+    Returns
+    -------
+    float or None
+        The Y pixel size, or None if either attribute is missing or the number
+        of lines is zero.
+    """
+    attrs = measurement_group.attrs
+    try:
+        # A negative length marks a flipped axis; the size is its magnitude.
+        vlength = abs(float(attrs["position-pattern.grid.vlength"]))
+        jlength = int(attrs["position-pattern.grid.jlength"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if jlength == 0:
+        return None
+    return vlength / jlength * 1e9
 
 
 def _is_bidirectional_h5(measurement_group: h5py.Group) -> bool:
@@ -484,7 +515,8 @@ def load_h5jpk(
     -------
     AFMImageStack
         The stack. Each ``frame_metadata`` entry holds ``timestamp`` (s from
-        the first frame), ``frame_pixel_size_nm``, ``line_rate``,
+        the first frame), ``frame_pixel_size_nm`` (X),
+        ``frame_pixel_size_y_nm`` (Y), ``line_rate``,
         ``frame_duration_s``, ``start_epoch_ms`` and ``scan_direction``.
         ``stack.acquisition["bidirectional"]`` records whether the scan was
         interlaced.
@@ -548,6 +580,7 @@ def load_h5jpk(
         bidirectional = _is_bidirectional_h5(measurement_group)
         scan_direction = _get_motion_h5(measurement_group)
         pixel_size_nm = _jpk_pixel_to_nm_scaling_h5(measurement_group)
+        pixel_size_y_nm = _jpk_slow_axis_pixel_size_h5(measurement_group)
         try:
             line_rate = _get_line_rate(measurement_group)
         except KeyError:
@@ -558,6 +591,7 @@ def load_h5jpk(
             build_frame_metadata(
                 timestamp=timestamps[i],
                 frame_pixel_size_nm=pixel_size_nm,
+                frame_pixel_size_y_nm=pixel_size_y_nm,
                 line_rate=line_rate,
                 frame_duration_s=frame_durations[i],
                 start_epoch_ms=start_ms[i],

@@ -280,6 +280,57 @@ def load_frames_and_scaling(
     return image_stack, pixel_sizes_nm
 
 
+def _frame_scan_attr(info: h5py.Group, frame_key: str, name: str) -> float | None:
+    """Return a scan parameter changed for one frame, or None if not changed."""
+    try:
+        return float(info["Frames"][frame_key]["Parameters"]["Scan"].attrs[name])
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return None
+
+
+def load_slow_axis_pixel_sizes(
+    data: h5py.Group, info: h5py.Group, n_lines: int
+) -> list[float | None]:
+    """
+    Work out each frame's pixel size along the slow-scan (Y) axis.
+
+    This is the frame's ``SlowScanSize`` divided by its number of lines. A
+    frame that changes ``FastScanSize`` without recording ``SlowScanSize``
+    keeps the recording's ratio of slow to fast scan size.
+
+    Parameters
+    ----------
+    data : h5py.Group
+        The ``/DataSet/Resolution 0`` group, holding one group per frame.
+    info : h5py.Group
+        The ``/DataSetInfo`` group.
+    n_lines : int
+        Number of lines (image rows) in each frame.
+
+    Returns
+    -------
+    list of float or None
+        Y pixel size of each frame, in nm, in time order; all None if the file
+        does not record ``SlowScanSize``.
+    """
+    scan = info["Global/Parameters/Scan"].attrs
+    sorted_keys = _get_sorted_frame_keys(data)
+    if "SlowScanSize" not in scan or not n_lines:
+        return [None] * len(sorted_keys)
+    slow_scan_size = float(scan["SlowScanSize"])
+    fast_scan_size = float(scan["FastScanSize"])
+    pixel_sizes_y_nm = []
+    for frame_key in sorted_keys:
+        frame_slow = _frame_scan_attr(info, frame_key, "SlowScanSize")
+        frame_fast = _frame_scan_attr(info, frame_key, "FastScanSize")
+        if frame_slow is None and frame_fast is not None and fast_scan_size:
+            frame_slow = frame_fast * slow_scan_size / fast_scan_size
+        if frame_slow is None:
+            frame_slow = slow_scan_size
+        pixel_sizes_y_nm.append(frame_slow / n_lines * 1e9)
+    return pixel_sizes_y_nm
+
+
 def load_aris(
     file_path: Path | str,
     channel: str,
@@ -302,9 +353,9 @@ def load_aris(
         The stack. Channels with a length unit are in nm; others (such as
         phase) are in the units stored in the file. If the file gives no unit
         for the channel, it is guessed from the data range and a warning is
-        logged. Each ``frame_metadata`` entry holds
-        ``timestamp`` (s from the first frame), ``frame_pixel_size_nm``,
-        ``line_rate`` (the global scan rate, in lines per second) and
+        logged. Each ``frame_metadata`` entry holds ``timestamp`` (s from the
+        first frame), ``frame_pixel_size_nm`` (X), ``frame_pixel_size_y_nm``
+        (Y), ``line_rate`` (the global scan rate, in lines per second) and
         ``start_epoch_ms`` (if the file records its start time).
 
     Raises
@@ -331,6 +382,7 @@ def load_aris(
             )
 
         image_stack, pixel_sizes_nm = load_frames_and_scaling(data, info, selected_ch)
+        pixel_sizes_y_nm = load_slow_axis_pixel_sizes(data, info, image_stack.shape[1])
         image_stack = _to_nm_if_length(
             image_stack, _get_channel_unit(info, selected_ch), selected_ch
         )
@@ -366,6 +418,7 @@ def load_aris(
                     timestamp=float(timestamps[frame])
                     - float(timestamps[0]),  # seconds from frame 0
                     frame_pixel_size_nm=pixel_sizes_nm[frame],
+                    frame_pixel_size_y_nm=pixel_sizes_y_nm[frame],
                     line_rate=float(line_rate),
                     start_epoch_ms=_epoch_ms(frame),
                 )

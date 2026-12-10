@@ -2,7 +2,10 @@
 Load a folder of JPK ``.jpk`` image files, one per frame, as an AFMImageStack.
 
 Files are read with AFMReader, which converts height and amplitude channels to
-nm. Frames are taken in file-name order.
+nm. Frame timing, scan direction and the slow-axis (Y) pixel size are read from
+the files' TIFF tags. Frames are ordered by acquisition time if every file has a
+distinct StartDate tag, else by file name with numbers compared numerically
+(frame_2 before frame_10).
 """
 
 import logging
@@ -28,6 +31,8 @@ _BIDIRECTIONAL_RATIO_THRESHOLD = 0.7
 TAG_START_DATE = "32771"
 TAG_END_DATE = "32774"
 TAG_SETTINGS = "32791"
+TAG_GRID_VLENGTH = "32835"  # slow-axis scan length, in metres
+TAG_GRID_JLENGTH = "32839"  # number of lines
 
 
 def _extract_scan_rate(jpk_file: Path) -> float:
@@ -189,6 +194,32 @@ def _scan_direction(jpk_file: Path) -> str:
         return str(tif.pages[0].tags["32843"].value)
 
 
+def _slow_axis_pixel_size(jpk_file: Path) -> float | None:
+    """
+    Read the pixel size along the slow-scan (Y) axis, in nm.
+
+    This is the slow-axis scan length (Grid-vLength tag, 0x8043 / 32835, in
+    metres) divided by the number of lines (Grid-jLength tag, 0x8047 / 32839).
+
+    Returns
+    -------
+    float or None
+        The Y pixel size, or None if a tag is missing or the number of lines is
+        zero.
+    """
+    with tifffile.TiffFile(jpk_file) as tif:
+        tags = tif.pages[0].tags
+        try:
+            # A negative length marks a flipped axis; the size is its magnitude.
+            vlength = abs(float(tags[TAG_GRID_VLENGTH].value))
+            jlength = int(tags[TAG_GRID_JLENGTH].value)
+        except (KeyError, TypeError, ValueError):
+            return None
+    if jlength == 0:
+        return None
+    return vlength / jlength * 1e9
+
+
 def load_jpk_folder(
     folder_path: Path | str, channel: str, flip_image: bool = True
 ) -> AFMImageStack:
@@ -214,7 +245,8 @@ def load_jpk_folder(
     AFMImageStack
         The stack. ``pixel_size_nm`` is the first frame's; each
         ``frame_metadata`` entry holds ``timestamp`` (s from the first frame),
-        ``frame_pixel_size_nm``, ``line_rate``, ``frame_duration_s``,
+        ``frame_pixel_size_nm`` (X), ``frame_pixel_size_y_nm`` (Y),
+        ``line_rate``, ``frame_duration_s``,
         ``start_epoch_ms`` and ``scan_direction``.
         ``stack.acquisition["bidirectional"]`` records whether the scan was
         interlaced, worked out from the frame timing.
@@ -315,12 +347,14 @@ def load_jpk_folder(
         image_stack[i] = img
 
         scan_direction = _scan_direction(fpath)
+        pixel_size_y_nm = _slow_axis_pixel_size(fpath)
 
         # Compose per-frame metadata list
         frame_metadata.append(
             build_frame_metadata(
                 timestamp=float(timestamps[i]),
                 frame_pixel_size_nm=px_size_nm,
+                frame_pixel_size_y_nm=pixel_size_y_nm,
                 line_rate=scan_rate,
                 frame_duration_s=float(frame_durations[i]),
                 start_epoch_ms=_to_epoch_ms(starts[i]),
