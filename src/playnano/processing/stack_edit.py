@@ -13,6 +13,8 @@ An edit that would remove every frame raises ``ValueError``.
 - :func:`drop_frame_range` drops the frames from ``start`` up to, but not
   including, ``end``.
 - :func:`select_frames` keeps only the given frames.
+- :func:`select_frame_range` keeps only the frames from ``start`` up to, but
+  not including, ``end``.
 - :func:`drop_final_frames` drops frames from the end (by default, the last
   one).
 """
@@ -144,6 +146,50 @@ def select_frames(data: np.ndarray, keep_indices: list[int]) -> list[int]:
 
 
 @versioned_filter("0.1.0")
+def select_frame_range(data: np.ndarray, start: int, end: int) -> list[int]:
+    """
+    Return the indices of the frames to drop so only a range of frames is kept.
+
+    The partner of :func:`drop_frame_range`: keeps the frames from ``start`` up
+    to, but not including, ``end`` (like ``stack[start:end]``). Useful when the
+    pixel size changes during a recording, to keep frames of one pixel size;
+    the warning for that case gives the exact step.
+
+    Parameters
+    ----------
+    data : numpy.ndarray
+        3D image stack of shape (n_frames, height, width).
+    start : int
+        First frame to keep (inclusive).
+    end : int
+        Frame after the last one to keep (exclusive).
+
+    Returns
+    -------
+    list of int
+        The indices of every frame outside ``start .. end - 1``.
+
+    Raises
+    ------
+    ValueError
+        If ``data`` is not 3D, ``start < 0``, ``end > n_frames`` or
+        ``start >= end``.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> select_frame_range(np.zeros((6, 2, 2)), 2, 5)
+    [0, 1, 5]
+    """
+    if data.ndim != 3:
+        raise ValueError(f"Expected a 3D array, got {data.ndim}D.")
+    n_frames = data.shape[0]
+    if start < 0 or end > n_frames or start >= end:
+        raise ValueError(f"Invalid range: start={start}, end={end}, total={n_frames}")
+    return [index for index in range(n_frames) if not start <= index < end]
+
+
+@versioned_filter("0.1.0")
 def drop_final_frames(data: np.ndarray, n_frames_to_drop: int = 1) -> list[int]:
     """
     Return the indices of the last frames of a stack, to drop.
@@ -190,5 +236,6 @@ def register_stack_edit_processing() -> dict[str, Callable]:
         "drop_frames": drop_frames,
         "drop_frame_range": drop_frame_range,
         "select_frames": select_frames,
+        "select_frame_range": select_frame_range,
         "drop_final_frames": drop_final_frames,
     }

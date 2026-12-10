@@ -309,6 +309,7 @@ class DummyStack:
         """Initiate the dummy class."""
         self.frame_metadata = [{"frame": i} for i in range(3)]
         self.state_backups = {}
+        self.pixel_size_nm = 1.0
 
     def _execute_mask_step(self, mask_fn, arr, **kwargs):
         """Execute a mask step using AFMImageStack's implementation."""

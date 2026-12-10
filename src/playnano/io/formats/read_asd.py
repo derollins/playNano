@@ -127,7 +127,8 @@ def load_asd_file(file_path: Path | str, channel: str) -> AFMImageStack:
         The stack, shape (n_frames, height, width). Topography is in nm.
 
         Each ``frame_metadata`` entry holds ``timestamp`` (s from the first
-        frame), ``frame_pixel_size_nm``, ``line_rate`` (lines per second),
+        frame), ``frame_pixel_size_nm`` (X), ``frame_pixel_size_y_nm`` (Y),
+        ``line_rate`` (lines per second),
         ``frame_duration_s`` and ``start_epoch_ms``; ``scan_direction`` is None.
 
         ``stack.acquisition`` holds ``asd_file_version``,
@@ -153,12 +154,18 @@ def load_asd_file(file_path: Path | str, channel: str) -> AFMImageStack:
     line_rate = lines / frame_duration_s  # lines per second
     timestamps = np.arange(num_frames) * frame_duration_s
     base_epoch_ms = _start_epoch_ms(asd_metadata, num_frames * frame_duration_s)
+    # Slow-axis (Y) pixel size: scan height / lines.
+    try:
+        pixel_size_y_nm = float(asd_metadata["y_nm"]) / lines if lines else None
+    except (KeyError, TypeError, ValueError):
+        pixel_size_y_nm = None
 
     # --- Per-frame metadata ---
     frame_metadata = [
         build_frame_metadata(
             timestamp=float(timestamps[i]),
             frame_pixel_size_nm=pixel_size_nm,
+            frame_pixel_size_y_nm=pixel_size_y_nm,
             line_rate=line_rate,
             frame_duration_s=frame_duration_s,
             start_epoch_ms=(

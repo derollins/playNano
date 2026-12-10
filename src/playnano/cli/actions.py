@@ -70,6 +70,7 @@ def process_pipeline_mode(
     draw_ts: bool = False,
     cmap: str = DEFAULT_CMAP,
     fps: float = 5.0,
+    square_pixels: bool = False,
 ) -> None:
     """
     Process a stack, then export it as files, a GIF, videos and/or images.
@@ -123,6 +124,9 @@ def process_pipeline_mode(
         Default is ``"afm_brown"``.
     fps : float, optional
         Frames per second of the GIF and videos. Default is 5.0.
+    square_pixels : bool, optional
+        Resample non-square pixels to square pixels when loading (see
+        :func:`playnano.io.loader.load_afm_stack`). Default is False.
 
     Raises
     ------
@@ -146,7 +150,9 @@ def process_pipeline_mode(
 
     # 2) Process stack with the steps
     try:
-        afm_stack = process_stack(Path(input_file), channel, steps_with_kwargs)
+        afm_stack = process_stack(
+            Path(input_file), channel, steps_with_kwargs, square_pixels=square_pixels
+        )
     except (LoadError, ProcessingError, StepParameterError) as e:
         # The message already says why (the channels available, the parameters
         # a step accepts, the step and frame that failed); a traceback would
@@ -243,6 +249,7 @@ def analyze_pipeline_mode(
     analysis_file: str | None,
     output_folder: str | None,
     output_name: str | None,
+    square_pixels: bool = False,
 ) -> None:
     """
     Analyse a stack and save the results as JSON and HDF5.
@@ -275,6 +282,9 @@ def analyze_pipeline_mode(
     output_name : str or None
         Name of the two files, ``<name>.json`` and ``<name>.h5``. Any folder
         part and a known extension are removed. If None, the input file's name.
+    square_pixels : bool, optional
+        Resample non-square pixels to square pixels when loading (see
+        :func:`playnano.io.loader.load_afm_stack`). Default is False.
 
     Raises
     ------
@@ -293,7 +303,9 @@ def analyze_pipeline_mode(
         ensure_not_input_path(out_path, input_file)
 
     # 1) load data
-    stack = AFMImageStack.load_data(input_file, channel=channel)
+    stack = AFMImageStack.load_data(
+        input_file, channel=channel, square_pixels=square_pixels
+    )
     warn_if_unprocessed(stack)
 
     # 2) parse steps
@@ -483,6 +495,7 @@ def play_pipeline_mode(
     zmin: str = "auto",
     zmax: str = "auto",
     cmap: str = DEFAULT_CMAP,
+    square_pixels: bool = False,
 ) -> None:
     """
     Open a stack in the playNano GUI.
@@ -520,6 +533,9 @@ def play_pipeline_mode(
         ``"auto"``.
     cmap : str, optional
         Colormap the window opens with. Default is ``"afm_brown"``.
+    square_pixels : bool, optional
+        Resample non-square pixels to square pixels when loading (see
+        :func:`playnano.io.loader.load_afm_stack`). Default is False.
 
     Raises
     ------
@@ -527,7 +543,9 @@ def play_pipeline_mode(
         If the file cannot be loaded.
     """
     try:
-        afm_stack = AFMImageStack.load_data(input_file, channel=channel)
+        afm_stack = AFMImageStack.load_data(
+            input_file, channel=channel, square_pixels=square_pixels
+        )
     except Exception as e:
         # Not logged here: the caller reports the LoadError, which keeps the reason.
         raise LoadError(f"Failed to load {input_file}: {e}") from e
@@ -607,6 +625,9 @@ class Wizard:
         Mainly for tests.
     cmap : str, optional
         Colormap for GIF and video exports. Default is ``"afm_brown"``.
+    square_pixels : bool, optional
+        Resample non-square pixels to square pixels when loading (see
+        :func:`playnano.io.loader.load_afm_stack`). Default is False.
 
     Attributes
     ----------
@@ -648,6 +669,7 @@ class Wizard:
         scale_bar_nm: Optional[int],
         io: Optional[IO] = None,
         cmap: str = DEFAULT_CMAP,
+        square_pixels: bool = False,
     ) -> None:
         """Load the stack. The parameters are described in the class docstring."""
         self.input_file = input_file
@@ -657,13 +679,16 @@ class Wizard:
         self.output_name = output_name
         self.scale_bar_nm = scale_bar_nm
         self.cmap = cmap
+        self.square_pixels = square_pixels
         self.io = io or IO()
 
         if not self.input_path.exists():
             raise FileNotFoundError(f"File not found: {self.input_path}")
 
         try:
-            self.afm_stack = AFMImageStack.load_data(self.input_path, channel=channel)
+            self.afm_stack = AFMImageStack.load_data(
+                self.input_path, channel=channel, square_pixels=square_pixels
+            )
         except Exception as e:
             raise LoadError(f"Failed to load {input_file}: {e}") from e
 
@@ -995,7 +1020,10 @@ class Wizard:
         """
         try:
             processed = process_stack(
-                Path(self.input_file), self.channel, self.process_steps
+                Path(self.input_file),
+                self.channel,
+                self.process_steps,
+                square_pixels=self.square_pixels,
             )
         except Exception as e:
             # wrap with LoadError to be consistent with __init__ behaviour

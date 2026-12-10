@@ -351,13 +351,15 @@ analysis tools.
 
    Since the OME-TIFF metadata schema only contains a single value for
    ``PhysicalSizeX`` / ``PhysicalSizeY`` for all images in a stack, all frames
-   must share the same ``frame_pixel_size_nm`` value in their ``frame_metadata``
-   dictionaries.
+   must share the same ``frame_pixel_size_nm`` (X) and ``frame_pixel_size_y_nm``
+   (Y) values in their ``frame_metadata`` dictionaries. The two can differ:
+   non-square pixels are saved as they are, and are found again when the file
+   is loaded.
 
 **Contents**
 
 - Each frame stored as a TIFF plane.
-- Global metadata including pixel size, timestamps, and channel name.
+- Global metadata including the X and Y pixel sizes, timestamps, and channel name.
 - OME-XML header describing acquisition.
 
 **Use cases**

@@ -68,6 +68,22 @@ def check_path_is_path(path: str | Path) -> Path:
 # -------------------------------------------------------------------------
 # OME-TIFF Export
 # -------------------------------------------------------------------------
+
+
+def _saved_pixel_size_nm(stack: AFMImageStack, raw: bool) -> float:
+    """
+    Return the stack-level pixel size for the frames being saved, in nm.
+
+    ``pixel_size_nm`` is the first frame's. For a raw export after frames were
+    removed, that is the first raw frame's, kept in
+    ``state_backups["pixel_size_nm_before_edit"]``.
+    """
+    if raw and "raw" in stack.processed:
+        backups = getattr(stack, "state_backups", None) or {}
+        return float(backups.get("pixel_size_nm_before_edit", stack.pixel_size_nm))
+    return float(stack.pixel_size_nm)
+
+
 def save_ome_tiff_stack(
     path: Path, afm_stack: AFMImageStack, raw: bool = False
 ) -> None:
@@ -75,7 +91,10 @@ def save_ome_tiff_stack(
     Save a stack as an OME-TIFF file.
 
     The data is written as float32 with axes (T, C, Z, Y, X) and one channel and
-    Z plane. The OME metadata records the pixel size (in µm), each frame's time
+    Z plane. The OME metadata records the pixel sizes along X and Y (in µm,
+    ``PhysicalSizeX`` and ``PhysicalSizeY``, also written as the TIFF X and Y
+    resolutions; Y is each frame's ``frame_pixel_size_y_nm``, or the X size
+    where that is unknown), each frame's time
     (``DeltaT``, in s), the interval between the first two frames
     (``TimeIncrement``) and the channel name. Two private TIFF tags hold JSON:
 
@@ -98,7 +117,8 @@ def save_ome_tiff_stack(
     Raises
     ------
     ValueError
-        If the frames do not all have the same pixel size.
+        If the frames do not all have the same X pixel size, or the same Y pixel
+        size: an OME-TIFF file holds one size for each axis.
 
     See Also
     --------
@@ -140,20 +160,34 @@ def save_ome_tiff_stack(
     channel = afm_stack.channel
     planes = [{"DeltaT": float(t)} for t in timestamps]
 
+    stack_pixel_size_nm = _saved_pixel_size_nm(afm_stack, raw)
     pixel_sizes = [
-        md.get("frame_pixel_size_nm") or afm_stack.pixel_size_nm for md in meta_src
+        md.get("frame_pixel_size_nm") or stack_pixel_size_nm for md in meta_src
     ]
-    if not np.allclose(afm_stack.pixel_size_nm, pixel_sizes):
+    if not np.allclose(stack_pixel_size_nm, pixel_sizes):
         raise ValueError(
             f"pixel_size_nm is not consistent across frames "
             f"(min={min(pixel_sizes):.4f}, max={max(pixel_sizes):.4f} nm)."
         )
+    # The Y size is each frame's own, or its X size if unknown (as in
+    # playnano.io.pixel_size.frame_pixel_sizes). Without this, a stack with
+    # non-square pixels would be labelled as square.
+    pixel_sizes_y = [
+        md.get("frame_pixel_size_y_nm") or pixel_size_x
+        for md, pixel_size_x in zip(meta_src, pixel_sizes, strict=True)
+    ]
+    pixel_size_y_nm = float(pixel_sizes_y[0]) if pixel_sizes_y else stack_pixel_size_nm
+    if not np.allclose(pixel_size_y_nm, pixel_sizes_y):
+        raise ValueError(
+            f"The Y pixel size is not consistent across frames "
+            f"(min={min(pixel_sizes_y):.4f}, max={max(pixel_sizes_y):.4f} nm)."
+        )
 
     ome_metadata = {
         "axes": "TCZYX",
-        "PhysicalSizeX": afm_stack.pixel_size_nm * 1e-3,
+        "PhysicalSizeX": stack_pixel_size_nm * 1e-3,
         "PhysicalSizeXUnit": "µm",
-        "PhysicalSizeY": afm_stack.pixel_size_nm * 1e-3,
+        "PhysicalSizeY": pixel_size_y_nm * 1e-3,
         "PhysicalSizeYUnit": "µm",
         "TimeIncrement": (
             (timestamps[1] - timestamps[0]) if len(timestamps) > 1 else 0.0
@@ -168,7 +202,9 @@ def save_ome_tiff_stack(
         (65001, 7, len(processed_json), processed_json, True),
     ]
 
-    dpi = 25_400_000.0 / float(afm_stack.pixel_size_nm)
+    # TIFF resolution is pixels per inch: 1 inch = 25,400,000 nm.
+    dpi_x = 25_400_000.0 / stack_pixel_size_nm
+    dpi_y = 25_400_000.0 / pixel_size_y_nm
 
     tifffile.imwrite(
         str(path),
@@ -176,7 +212,7 @@ def save_ome_tiff_stack(
         photometric="minisblack",
         metadata=ome_metadata,
         ome=True,
-        resolution=(dpi, dpi),
+        resolution=(dpi_x, dpi_y),
         resolutionunit="INCH",
         extratags=extratags,
     )
@@ -241,7 +277,7 @@ def save_npz_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) -
     provenance_json = json.dumps(make_json_safe(stack.provenance))
 
     arrays = {
-        "pixel_size_nm": np.array(stack.pixel_size_nm, dtype=np.float32),
+        "pixel_size_nm": np.array(_saved_pixel_size_nm(stack, raw), dtype=np.float32),
         "channel": np.array(str(stack.channel)),
         "provenance_json": np.array(provenance_json),
     }
@@ -363,7 +399,7 @@ def save_h5_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) ->
             )
 
         # --- Root attributes ---
-        f.attrs["pixel_size_nm"] = stack.pixel_size_nm
+        f.attrs["pixel_size_nm"] = _saved_pixel_size_nm(stack, raw)
         f.attrs["channel"] = stack.channel
 
     logger.info(f"Wrote {'raw ' if raw else ''}HDF5 bundle → {path}")

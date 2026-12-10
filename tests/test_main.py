@@ -40,7 +40,7 @@ def test_parse_args_defaults(monkeypatch):
     monkeypatch.setattr(
         AFMImageStack,
         "load_data",
-        lambda path, channel=None: AFMImageStack(
+        lambda path, channel=None, square_pixels=False: AFMImageStack(
             data=np.zeros((1, 10, 10)),
             pixel_size_nm=1.0,
             channel="height_trace",
@@ -218,6 +218,7 @@ def test_handle_play_file_not_found(tmp_path, caplog):
     args = Namespace(
         input_file="nonexistent.jpk",
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         output_folder=None,
@@ -249,6 +250,7 @@ def test_handle_play_load_error(monkeypatch, tmp_path, caplog):
     args = Namespace(
         input_file=str(file),
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         output_folder=None,
@@ -284,6 +286,7 @@ def test_handle_process_bad_output_folder(monkeypatch, tmp_path, caplog):
     args = Namespace(
         input_file=str(tmp_path / "test.jpk"),
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         scale_bar_nm=None,
@@ -334,6 +337,7 @@ def test_handle_process_make_gif(monkeypatch, tmp_path):
     args = Namespace(
         input_file=str(tmp_path / "sample.jpk"),
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         export=None,
@@ -382,6 +386,7 @@ def test_handle_process_make_video(monkeypatch, tmp_path):
     args = Namespace(
         input_file=str(tmp_path / "sample.jpk"),
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         export=None,
@@ -432,6 +437,7 @@ def test_handle_process_make_sequence(monkeypatch, tmp_path):
     args = Namespace(
         input_file=str(tmp_path / "sample.jpk"),
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         export=None,

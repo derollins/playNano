@@ -37,6 +37,7 @@ The GUI is launched via the ``playnano play`` command:
 
    playnano play /path/to/afm_file.h5-jpk \
        [--channel CHANNEL] \
+       [--square-pixels] \
        [--processing PROCESSING_STEPS_STR | --processing-file PIPELINE_FILE] \
        [--output-folder OUTPUT_DIR] \
        [--output-name BASE_NAME] \
@@ -54,6 +55,10 @@ Arguments & common options
 
 - **--channel** (*str*, default: ``height_trace``)
   Which channel to display.
+
+- **--square-pixels**
+  Resample non-square pixels to square pixels when the file is loaded (see
+  :ref:`pixel-sizes`).
 
 - **--processing** (*str*)
   Inline processing pipeline, e.g. ``"remove_plane;gaussian_filter:sigma=2.0"``.

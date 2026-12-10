@@ -21,6 +21,7 @@ INVALID_FOLDER_CHARS = r'*?"<>|'
 FRAME_METADATA_KEYS = (
     "timestamp",
     "frame_pixel_size_nm",
+    "frame_pixel_size_y_nm",
     "frame_duration_s",
     "start_epoch_ms",
     "scan_direction",
@@ -60,6 +61,7 @@ def build_frame_metadata(
     *,
     timestamp: float,
     frame_pixel_size_nm: float,
+    frame_pixel_size_y_nm: float | None = None,
     frame_duration_s: float | None = None,
     start_epoch_ms: int | None = None,
     scan_direction: str | None = None,
@@ -77,7 +79,13 @@ def build_frame_metadata(
     timestamp : float
         Time of the frame in seconds, from the start of frame 0.
     frame_pixel_size_nm : float
-        Pixel size of this frame, in nm.
+        Pixel size of this frame along the fast-scan (X) axis, in nm. playNano
+        uses it for both axes.
+    frame_pixel_size_y_nm : float, optional
+        Pixel size along the slow-scan (Y) axis, in nm: the slow-axis scan size
+        divided by the number of lines. Used to detect non-square pixels (see
+        :func:`playnano.io.pixel_size.check_pixel_sizes`). Default is None
+        (unknown).
     frame_duration_s : float, optional
         Time taken to record the frame, in seconds. Default is None (unknown).
     start_epoch_ms : int, optional
@@ -98,6 +106,9 @@ def build_frame_metadata(
     return {
         "timestamp": float(timestamp),
         "frame_pixel_size_nm": float(frame_pixel_size_nm),
+        "frame_pixel_size_y_nm": (
+            None if frame_pixel_size_y_nm is None else float(frame_pixel_size_y_nm)
+        ),
         "frame_duration_s": (
             None if frame_duration_s is None else float(frame_duration_s)
         ),

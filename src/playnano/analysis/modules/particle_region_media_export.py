@@ -120,6 +120,31 @@ def _assemble_track_stack(
     return np.stack(frames, axis=0)  # (T, H, W)
 
 
+def _track_pixel_sizes(
+    stack: Any, track: Dict[str, Any], n_frames: int, default_nm: float
+) -> List[float]:
+    """
+    Return the pixel size of each frame of a track, in nm.
+
+    Uses the track's ``"frames"`` (the stack frame of each region) and the
+    stack's ``scaling_for_frame``. Falls back to ``default_nm`` for every frame
+    if the track has no frame list of the right length or the stack has no
+    ``scaling_for_frame``, and for any frame whose size is unknown.
+    """
+    frames = track.get("frames") or []
+    scaling_for_frame = getattr(stack, "scaling_for_frame", None)
+    if len(frames) != n_frames or scaling_for_frame is None:
+        return [default_nm] * n_frames
+    pixel_sizes = []
+    for frame_index in frames:
+        try:
+            pixel_size = scaling_for_frame(int(frame_index))
+        except (IndexError, TypeError, ValueError):
+            pixel_size = None
+        pixel_sizes.append(default_nm if pixel_size is None else float(pixel_size))
+    return pixel_sizes
+
+
 def _filter_and_sort_tracks(
     tracks: List[Dict[str, Any]],
     track_ids: Optional[List[int]],
@@ -228,7 +253,7 @@ class ParticleRegionMediaExportModule(AnalysisModule):
     ... )  # doctest: +SKIP
     """
 
-    version = "0.1.0"
+    version = "0.1.1"
 
     @property
     def name(self) -> str:
@@ -269,8 +294,8 @@ class ParticleRegionMediaExportModule(AnalysisModule):
         Parameters
         ----------
         stack : AFMImageStack
-            The stack: its ``pixel_size_nm`` sets the scale bar and its file name
-            the default output name.
+            The stack: each frame's pixel size sets the scale bar of that
+            frame, and its file name sets the default output name.
         previous_results : dict
             Outputs of earlier steps. Must hold the output of ``extraction_module``.
         extraction_module : str, optional
@@ -350,7 +375,10 @@ class ParticleRegionMediaExportModule(AnalysisModule):
         Formats are not checked before writing starts, so with an unsupported
         format some files may already be written when the error is raised. An
         unsupported ``video_fmt`` raises ``FileNotFoundError`` rather than
-        ``ValueError``. The scale bar uses the stack's pixel size, not each frame's.
+        ``ValueError``. The scale bar of each frame uses that frame's pixel size
+        (from :meth:`~playnano.afm_stack.AFMImageStack.scaling_for_frame`), so it
+        stays correct if the scan size changes during the recording; before
+        version 0.1.1 it used the stack's pixel size for every frame.
         """
         if previous_results is None:
             raise RuntimeError(f"{self.name!r} requires previous results to run.")
@@ -419,7 +447,7 @@ class ParticleRegionMediaExportModule(AnalysisModule):
                 continue
 
             n_t, target_h, target_w = track_stack.shape
-            pixel_sizes_nm = [pixel_size_nm] * n_t
+            pixel_sizes_nm = _track_pixel_sizes(stack, trk, n_t, pixel_size_nm)
             track_stem = f"{base}_track_{track_id}"
 
             trk_record: Dict[str, Any] = {

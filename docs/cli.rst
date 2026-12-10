@@ -99,6 +99,7 @@ Apply filters and export without user interaction.
 
    playnano process /path/to/sample.h5-jpk \
      [--channel CHANNEL] \
+     [--square-pixels] \
      [--processing "remove_plane;row_median_align"] \
      [--processing-file pipeline.yaml] \
      [--export tif,npz,h5] \
@@ -118,6 +119,8 @@ Primary options
 ~~~~~~~~~~~~~~~
 
 - ``--channel`` (default: ``height_trace``) - channel name to load from the file.
+- ``--square-pixels`` - resample non-square pixels to square pixels when loading
+  (see :ref:`pixel-sizes`).
 - ``--processing`` - semi-colon delimited inline pipeline string.
 - ``--processing-file`` - YAML/JSON file describing the processing pipeline.
 - ``--export`` - comma-separated list of formats to write: ``tif``, ``npz``, ``h5``.
@@ -161,6 +164,7 @@ Run an analysis pipeline on a loaded AFM stack and export the results.
 
    playnano analyze /path/to/processed_sample.h5 \
      [--channel CHANNEL] \
+     [--square-pixels] \
      (--analysis-steps "feature_detection:mask_fn=mask_threshold,threshold=5;particle_tracking:max_distance=3.0" \
       | --analysis-file analysis.yaml) \
      [--output-folder OUTPUT_DIR] \
@@ -172,6 +176,8 @@ Analysis options
 - ``--analysis-steps`` - semicolon-delimited inline steps (example below).
 - ``--analysis-file`` - YAML/JSON file specifying the analysis pipeline.
 - ``--output-folder`` / ``--output-name`` - export location and basename.
+- ``--square-pixels`` - resample non-square pixels to square pixels when loading
+  (see :ref:`pixel-sizes`).
 
 Inline example:
 
@@ -212,6 +218,9 @@ configurations.
 .. code-block:: bash
 
    playnano wizard /path/to/sample.h5-jpk --output-folder ./results --output-name demo
+
+``--square-pixels`` resamples non-square pixels to square pixels when the file is
+loaded, as for ``process`` (see :ref:`pixel-sizes`).
 
 Common REPL commands
 ^^^^^^^^^^^^^^^^^^^^
@@ -255,6 +264,7 @@ Open the PySide6 GUI viewer:
 
    playnano play /path/to/sample.h5-jpk \
      [--channel CHANNEL] \
+     [--square-pixels] \
      [--processing "remove_plane;row_median_align"] \
      [--processing-file pipeline.yaml] \
      [--output-folder OUTPUT_DIR] \
@@ -264,6 +274,9 @@ Open the PySide6 GUI viewer:
      [--zmax MAXIMUM] \
      [--cmap COLORMAP_NAME] \
      [--fps INITIAL_FRAMES_PER_SECOND]
+
+``--square-pixels`` resamples non-square pixels to square pixels when the file is
+loaded (see :ref:`pixel-sizes`).
 
 GUI highlights
 ^^^^^^^^^^^^^^

@@ -150,7 +150,7 @@ def test_numeric_extension_treated_as_spm(tmp_path):
     assert loader is fake_loader
 
 
-def test_load_spm_folder_handles_numeric_extensions(tmp_path):
+def test_load_spm_folder_handles_numeric_extensions(tmp_path, monkeypatch):
     """Test that load_spm_folder can handle numeric extensions like .001."""
     # Create dummy .001 file
     test_file = tmp_path / "frame.001"
@@ -164,7 +164,12 @@ def test_load_spm_folder_handles_numeric_extensions(tmp_path):
 
     from playnano.io.formats import read_spm_folder
 
-    read_spm_folder.spm.load_spm = lambda f, channel: (dummy_img, dummy_pixel_size)
+    # monkeypatch, so AFMReader's real load_spm is restored for later tests
+    monkeypatch.setattr(
+        read_spm_folder.spm,
+        "load_spm",
+        lambda f, channel: (dummy_img, dummy_pixel_size),
+    )
 
     # Load
     stack = load_spm_folder(tmp_path, channel="Height")
@@ -1875,7 +1880,10 @@ def test_ome_tif_export_and_reload_synthetic(tmp_path):
     loaded = load_afm_stack(out_path.with_suffix(".tif"), channel="height_trace")
     assert loaded.data.shape == (3, 8, 8)
     assert loaded.pixel_size_nm == 2.0
-    assert loaded.frame_metadata == meta
+    # A stack without Y sizes is saved with the X size for Y, so it reads back.
+    assert loaded.frame_metadata == [
+        {**frame, "frame_pixel_size_y_nm": 2.0} for frame in meta
+    ]
     prov = loaded.provenance
     print(prov)
     assert prov["processing"]["steps"] == ["dummy_filter"]

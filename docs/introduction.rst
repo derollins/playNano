@@ -56,8 +56,10 @@ Loading and Metadata
 
 All loaders emit a common per-frame metadata schema, regardless of
 source format. Every frame carries a ``timestamp`` (seconds from frame
-zero), a ``frame_pixel_size_nm`` (physical pixel size for that frame),
-and (where the source format encodes them) a ``frame_duration_s``,
+zero), a ``frame_pixel_size_nm`` (physical pixel size for that frame,
+along the fast-scan X axis), and (where the source format encodes them) a
+``frame_pixel_size_y_nm`` (pixel size along the slow-scan Y axis), a
+``frame_duration_s``,
 an absolute ``start_epoch_ms``, a ``scan_direction`` (``'topDown'`` /
 ``'bottomUp'``), and a ``line_rate``. Fields a format cannot provide
 are stored as ``None`` rather than filled with a synthetic value.
@@ -71,6 +73,11 @@ This unified layout means downstream code in processing, analysis
 and export modules can read from ``stack.frame_metadata[i]["timestamp"]``,
 ``stack.acquisition["bidirectional"]``, and so on without branching on
 format.
+
+playNano warns when a file is loaded if its pixels are not square (different
+pixel sizes along X and Y) or if the pixel size changes during the recording.
+Non-square pixels can be resampled to square ones with ``square_pixels=True``
+(``--square-pixels`` on the command line). See :doc:`pixel-sizes`.
 
 .. _citing-playnano:
 

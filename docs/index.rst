@@ -96,6 +96,7 @@ User Guide
    installation
    processing
    processing-operations-reference
+   pixel-sizes
    exporting
    colormaps
    analysis

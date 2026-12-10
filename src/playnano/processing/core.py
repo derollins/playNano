@@ -12,6 +12,7 @@ def process_stack(
     input_path: Path,
     channel: str,
     steps: List[Tuple[str, Dict]],
+    square_pixels: bool = False,
 ) -> AFMImageStack:
     """
     Load an AFM file, run a list of processing steps on it and return the stack.
@@ -29,6 +30,9 @@ def process_stack(
         ``[("remove_plane", {}), ("mask_threshold", {"threshold": 1.0})]``. A
         name can be any filter, mask, video processing or stack edit step;
         ``"clear"`` clears the current mask.
+    square_pixels : bool, optional
+        Resample non-square pixels to square pixels when loading (see
+        :func:`playnano.io.loader.load_afm_stack`). Default is False.
 
     Returns
     -------
@@ -48,7 +52,9 @@ def process_stack(
     playnano.processing.pipeline.ProcessingPipeline : Runs the steps.
     """
     try:
-        stack = AFMImageStack.load_data(input_path, channel=channel)
+        stack = AFMImageStack.load_data(
+            input_path, channel=channel, square_pixels=square_pixels
+        )
     except Exception as e:
         raise LoadError(f"Failed to load {input_path}: {e}") from e
 

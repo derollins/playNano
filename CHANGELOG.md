@@ -24,6 +24,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `provenance["processing"]["custom_steps"]`. A warning each run says the results depend on that code. The
   processing docs describe them under "Advanced", with a new "Write your own plugin" example for results others
   should reproduce (#153).
+- **Non-square pixels are detected, and can be resampled to square pixels.** Every reader now records each frame's
+  pixel size along the slow-scan (Y) axis as `frame_pixel_size_y_nm` (the slow-axis scan size divided by the number
+  of lines). playNano uses one pixel size, the X size, for both axes, so when the two differ by more than 1% (for
+  example a 1 µm square scanned with 512 × 256 pixels, as in the `.spm` test data) a warning names both: lengths,
+  areas and volumes along Y would be wrong. `load_afm_stack(..., square_pixels=True)`,
+  `AFMImageStack.load_data(..., square_pixels=True)` and `--square-pixels` on `play`, `process`, `analyze` and
+  `wizard` resample the axis with the larger pixel size to the smaller size by linear interpolation, and
+  `stack.acquisition["resampled_to_square_pixels"]` records the original shape, the method and, for each run of
+  frames with one pixel size, the original and new pixel sizes. Off
+  by default; files with square pixels are not changed. For `.spm` files the slow-axis length comes from
+  `Slow Axis Size`, or from `Scan Size` and `Aspect Ratio` (NanoScope can repeat the fast length as the second
+  `Scan Size` value when the aspect ratio is not 1:1; a bare-number aspect ratio is log2 of the ratio), so
+  "Capture Now" images are sized correctly. JPK grid lengths are read as magnitudes, so flipped axes give
+  positive sizes. OME-TIFF export writes the Y size as `PhysicalSizeY` and the TIFF Y resolution (it wrote the X
+  size for both), and loading an OME-TIFF reads it back. Y sizes for non-square `.spm` files differ from AFMReader
+  and TopoStats, which use the X size for both axes (#155).
+- **A warning when the pixel size changes during a recording.** If frames have different pixel sizes (for example
+  an ARIS recording zoomed in partway through), a warning names the runs of frames ("frames 0–9: 7.812 nm,
+  frames 10–38: 1.172 nm") and gives the processing step that keeps the longest run, ready to paste
+  (`"select_frame_range:start=10,end=39"`), which is recorded in the provenance (a Python slice such as
+  `stack[10:39]` also works but gives a new stack with no provenance). A change in the Y size
+  alone also counts (#155).
+- **`select_frame_range` stack edit**: keeps the frames from `start` up to, but not including, `end`; the partner of
+  `drop_frame_range` (#155).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 
@@ -38,10 +62,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`pixel_size_nm` follows the first frame after frames are removed.** `stack[a:b]` and the stack edits
+  (`drop_frames`, `drop_frame_range`, `select_frames`, `select_frame_range`, `drop_final_frames`) kept the
+  original first frame's pixel size, so after removing frames of another size the stack-level value was wrong and
+  OME-TIFF export refused the stack. The value from before the edit is kept with the frame metadata, restored when
+  the pipeline runs again, and used for raw exports (#155).
 - **The README's citation gives the Zenodo DOI.** It asked people to cite the GitHub URL, its BibTeX had no DOI,
   and its title differed from `CITATION.cff`. It now gives the DOI, the same title as `CITATION.cff`, a `@software`
   BibTeX entry, and explains how to cite the version used. The docs have the same citation, in a new
   "Citing playNano" section of the introduction, linked from the home page.
+- **`particle_region_media_export` draws each frame's scale bar from that frame's pixel size** (version 0.1.1). It
+  used the stack's pixel size (the first frame's) for every frame, so the scale bar was wrong after a change of
+  scan size during the recording (#155).
 - **Running a pipeline again no longer processes the processed data (changes results).** A second `run()`, a
   second press of Apply Filters (F) in the GUI, or processing a saved NPZ or HDF5 bundle again applied the steps
   to the result of the first run, while provenance described one run; frames were dropped twice. Every run now

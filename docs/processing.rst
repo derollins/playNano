@@ -142,7 +142,7 @@ Operation Types
   time-series stacks, such as alignment, drift correction or cropping. They may
   record metadata.
 - **Stack Edits (AFMImageStack-level operations)** — remove frames (``drop_frames``,
-  ``drop_frame_range``, ``select_frames``, ``drop_final_frames``). The helpers return
+  ``drop_frame_range``, ``select_frames``, ``select_frame_range``, ``drop_final_frames``). The helpers return
   the indices of the frames to drop, and the pipeline removes those frames and updates
   the metadata and timestamps to match. An edit that would remove every frame raises
   an error.

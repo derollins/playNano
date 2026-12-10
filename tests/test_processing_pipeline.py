@@ -356,6 +356,7 @@ def test_pipeline_combines_multiple_masks():
     stack.masks = {}
     stack.frame_metadata = [{}, {}]
     stack.state_backups = {}
+    stack.pixel_size_nm = 1.0
 
     def resolve_step_mock(name):
         """Return 'mask' type and dummy function for both mask steps."""
@@ -406,6 +407,7 @@ def test_mask_overlay_fallback_name_without_error():
     stack.masks = {}  # <- No previously saved masks
     stack.frame_metadata = [{}, {}]
     stack.state_backups = {}
+    stack.pixel_size_nm = 1.0
 
     def resolve_step_mock(name):
         """Mock resolve step."""
@@ -443,6 +445,7 @@ def test_mask_overlay_raises_value_error_if_previous_mask_missing():
     stack.processed = {}
     stack.frame_metadata = [{}, {}]
     stack.state_backups = {}
+    stack.pixel_size_nm = 1.0
 
     # Use a MagicMock instead of a real dict so we can mock __setitem__
     mock_masks = MagicMock()
@@ -626,6 +629,7 @@ def test_filter_step_exception_is_raised_and_logged(caplog):
     stack.masks = {}
     stack.frame_metadata = [{}, {}]
     stack.state_backups = {}
+    stack.pixel_size_nm = 1.0
     stack.provenance = {"processing": {"steps": [], "keys_by_name": {}}}
 
     # Proper mocking: pipeline will resolve step to a function,
@@ -1095,7 +1099,12 @@ def test_step_taking_any_keyword_accepts_any_parameter(monkeypatch):
 
 def test_every_built_in_step_can_be_added_with_its_defaults():
     """Only the stack edits that need indices have required parameters."""
-    needs_arguments = {"drop_frames", "drop_frame_range", "select_frames"}
+    needs_arguments = {
+        "drop_frames",
+        "drop_frame_range",
+        "select_frames",
+        "select_frame_range",
+    }
     names = (
         list(afm_stack.FILTER_MAP)
         + list(afm_stack.MASK_MAP)

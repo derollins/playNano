@@ -141,6 +141,22 @@ def _checked_frame_output(
     return arr
 
 
+def _first_frame_pixel_size(
+    frame_metadata: list[dict[str, Any]], default_nm: float
+) -> float:
+    """
+    Return the first frame's ``frame_pixel_size_nm``, or ``default_nm``.
+
+    ``AFMImageStack.pixel_size_nm`` is the first frame's pixel size, so this is
+    used to keep it right when frames are removed or a stack is sliced.
+    """
+    if frame_metadata and isinstance(frame_metadata[0], dict):
+        pixel_size = frame_metadata[0].get("frame_pixel_size_nm")
+        if pixel_size is not None and np.isfinite(pixel_size) and pixel_size > 0:
+            return float(pixel_size)
+    return float(default_nm)
+
+
 class AFMImageStack:
     """
     An AFM video: frames, pixel size, per-frame metadata, results and provenance.
@@ -310,6 +326,99 @@ class AFMImageStack:
             "analysis": {"frame_times": None, "steps": [], "results_by_name": {}},
         }
         self.state_backups: dict[str, Any] = {}
+        self._warn_if_pixel_size_changes()
+
+    def _find_pixel_size_runs(self) -> list[dict[str, Any]]:
+        """
+        Group consecutive frames with the same pixel size.
+
+        Frames are grouped on both the X size (:meth:`scaling_for_frame`) and the
+        Y size (``frame_pixel_size_y_nm``, or the X size if unknown), with a
+        relative tolerance of 1e-6.
+
+        Returns
+        -------
+        list of dict
+            ``{"frames": [first, last], "pixel_size_nm": x}`` for each group,
+            with ``"pixel_size_y_nm": y`` added when Y differs from X.
+        """
+        runs: list[dict[str, Any]] = []
+        for frame_index in range(self.data.shape[0]):
+            pixel_size_x = self.scaling_for_frame(frame_index)
+            if pixel_size_x is None:
+                pixel_size_x = self.pixel_size_nm
+            pixel_size_y = self.frame_metadata[frame_index].get("frame_pixel_size_y_nm")
+            if pixel_size_y is None:
+                pixel_size_y = pixel_size_x
+            if runs:
+                previous = runs[-1]
+                previous_y = previous.get("pixel_size_y_nm", previous["pixel_size_nm"])
+                if np.isclose(
+                    pixel_size_x, previous["pixel_size_nm"], rtol=1e-6, atol=0.0
+                ) and np.isclose(pixel_size_y, previous_y, rtol=1e-6, atol=0.0):
+                    previous["frames"][1] = frame_index
+                    continue
+            run: dict[str, Any] = {
+                "frames": [frame_index, frame_index],
+                "pixel_size_nm": pixel_size_x,
+            }
+            if not np.isclose(pixel_size_y, pixel_size_x, rtol=1e-6, atol=0.0):
+                run["pixel_size_y_nm"] = pixel_size_y
+            runs.append(run)
+        return runs
+
+    def _warn_if_pixel_size_changes(self) -> None:
+        """
+        Warn if the pixel size changes between frames.
+
+        Processing and analysis work in pixels, so frames recorded at different
+        pixel sizes (for example a recording zoomed in partway through) cannot be
+        aligned or tracked together. Uses :meth:`_find_pixel_size_runs` and, if
+        there is more than one group, logs one warning naming them. Nothing is
+        stored: each frame's pixel size is already in its frame metadata.
+        """
+        runs = self._find_pixel_size_runs()
+        if len(runs) < 2:
+            return
+
+        def describe(run: dict[str, Any]) -> str:
+            first, last = run["frames"]
+            frames = (
+                f"frame {first}" if first == last else f"frames {first}\u2013{last}"
+            )
+            size = f"{run['pixel_size_nm']:.4g} nm"
+            if "pixel_size_y_nm" in run:
+                size = (
+                    f"{run['pixel_size_nm']:.4g} \u00d7 "
+                    f"{run['pixel_size_y_nm']:.4g} nm"
+                )
+            return f"{frames}: {size}"
+
+        # Suggest keeping the longest run of one pixel size (the first, if tied),
+        # as a processing step that can be pasted into --processing as it is.
+        longest_run = max(runs, key=lambda run: run["frames"][1] - run["frames"][0])
+        keep_first, keep_last = longest_run["frames"]
+        longest_run_frames = (
+            f"frame {keep_first}"
+            if keep_first == keep_last
+            else f"frames {keep_first}\u2013{keep_last}"
+        )
+        logger.warning(
+            "%s: the pixel size changes during the recording (%s). The stack's "
+            "pixel_size_nm is the first frame's; each frame's own size is in its "
+            "frame metadata. Before aligning frames or tracking particles, keep "
+            "only frames with one pixel size. To keep the longest run (%s), add "
+            'this processing step: "select_frame_range:start=%d,end=%d", which '
+            "is recorded in the provenance. In Python, stack[%d:%d] also works but "
+            "gives a new stack with no provenance.",
+            self.file_path.name,
+            ", ".join(describe(run) for run in runs),
+            longest_run_frames,
+            keep_first,
+            keep_last + 1,
+            keep_first,
+            keep_last + 1,
+        )
 
     def _resolve_step(self, step: str) -> tuple[str, callable]:
         """
@@ -653,9 +762,11 @@ class AFMImageStack:
         # Run the edit function to get the new 3D array
         new_arr = fn(arr, **kwargs)
 
-        # Only backup once per edit series to avoid redundant copies
+        # Only backup once per edit series to avoid redundant copies. The stack's
+        # pixel size is backed up with the metadata: both describe the raw frames.
         if "frame_metadata_before_edit" not in self.state_backups:
             self.state_backups["frame_metadata_before_edit"] = list(self.frame_metadata)
+            self.state_backups["pixel_size_nm_before_edit"] = self.pixel_size_nm
 
         # Update frame metadata by removing corresponding entries. The indices
         # may be a list or a NumPy array, so test the length, not truthiness.
@@ -665,12 +776,17 @@ class AFMImageStack:
                 meta for i, meta in enumerate(self.frame_metadata) if i not in dropped
             ]
 
-        # Optional: sanity check
+        # Sanity check
         if len(self.frame_metadata) != new_arr.shape[0]:
             raise RuntimeError(
                 f"frame_metadata length mismatch after edit "
                 f"({len(self.frame_metadata)} vs {new_arr.shape[0]})."
             )
+        # pixel_size_nm is the first frame's; after dropping frames that is a
+        # different frame, which may have another pixel size.
+        self.pixel_size_nm = _first_frame_pixel_size(
+            self.frame_metadata, self.pixel_size_nm
+        )
         return new_arr
 
     def restore_frame_metadata(self):
@@ -682,6 +798,9 @@ class AFMImageStack:
         :meth:`restore_raw`.
         """
         backup = self.state_backups.pop("frame_metadata_before_edit", None)
+        pixel_size_backup = self.state_backups.pop("pixel_size_nm_before_edit", None)
+        if pixel_size_backup is not None:
+            self.pixel_size_nm = pixel_size_backup
         if backup is not None:
             self.frame_metadata = backup
             logger.info("Frame metadata restored from state_backups.")
@@ -690,7 +809,10 @@ class AFMImageStack:
 
     @classmethod
     def load_data(
-        cls, path: str | Path, channel: str = "height_trace"
+        cls,
+        path: str | Path,
+        channel: str = "height_trace",
+        square_pixels: bool = False,
     ) -> AFMImageStack:
         """
         Load a stack from an AFM file, a folder of frames, or a saved playNano file.
@@ -705,6 +827,11 @@ class AFMImageStack:
         channel : str, optional
             Channel to read. Ignored for files saved by playNano, which keep their
             own channel. Default is ``"height_trace"``.
+        square_pixels : bool, optional
+            If True and the pixels are not square, resample the frames so they
+            are (linear interpolation, recorded in :attr:`acquisition`). If
+            False, a warning names the X and Y pixel sizes. See
+            :func:`playnano.io.loader.load_afm_stack`. Default is False.
 
         Returns
         -------
@@ -717,11 +844,12 @@ class AFMImageStack:
         FileNotFoundError
             If the path does not exist, or a folder holds no known file type.
         ValueError
-            If the file type is not supported.
+            If the file type is not supported, or ``square_pixels`` is True and
+            the frames cannot be resampled.
         """
         from playnano.io.loader import load_afm_stack
 
-        afm = load_afm_stack(path, channel)
+        afm = load_afm_stack(path, channel, square_pixels=square_pixels)
         afm.frame_metadata = normalise_timestamps(afm.frame_metadata)
         afm.provenance.setdefault("processing", {"steps": [], "keys_by_name": {}})
 
@@ -831,8 +959,10 @@ class AFMImageStack:
         idx : int or slice
             An integer (Python or NumPy) gives that frame. A
             slice gives a new stack with those frames and their metadata, the same
-            pixel size, channel and file path, and no processed data, masks,
-            results or provenance. Its data is a view of this stack's data.
+            channel and file path, and no processed data, masks, results or
+            provenance. Its ``pixel_size_nm`` is its first frame's (this stack's,
+            if that frame does not record one). Its data is a view of this
+            stack's data.
 
         Returns
         -------
@@ -853,7 +983,7 @@ class AFMImageStack:
             sub_meta = self.frame_metadata[idx]
             return AFMImageStack(
                 data=sub_data,
-                pixel_size_nm=self.pixel_size_nm,
+                pixel_size_nm=_first_frame_pixel_size(sub_meta, self.pixel_size_nm),
                 channel=self.channel,
                 file_path=self.file_path,
                 frame_metadata=sub_meta,
