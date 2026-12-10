@@ -2,15 +2,22 @@
 
 import os
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from playnano.processing.filters import register_filters
 from playnano.processing.mask_generators import register_masking
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+#: True when the GUI's optional dependency (``playnano[gui]``) is installed.
+GUI_INSTALLED = find_spec("PySide6") is not None
+
+# Without PySide6 (CI runs the suite once without it), the GUI tests cannot be
+# collected; every other test must pass.
+collect_ignore = [] if GUI_INSTALLED else ["test_gui.py"]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -21,6 +28,10 @@ def ensure_qapplication():
     This runs before any test, so any import/instantiation of QWidget will
     see a valid QApp and won't blow up.
     """
+    if not GUI_INSTALLED:
+        return None
+    from PySide6.QtWidgets import QApplication
+
     app = QApplication.instance()
     if app is None:
         # Passing sys.argv is usually fine; could also do [] if you prefer.

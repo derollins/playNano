@@ -41,15 +41,39 @@ Create a reproducible conda environment and install **playNano**.
    conda create -n playnano_env python=3.11
    conda activate playnano_env
 
-   # 2) Install the package from PyPI
-   pip install playnano
+   # 2) Install playNano from PyPI, with the GUI
+   python -m pip install "playnano[gui]"
+
+Keep the quotes: without them, zsh (the default shell on macOS) rejects the square
+brackets. ``python -m pip`` makes sure playNano goes into the Python of the active
+environment.
+
+Without the GUI: scripts, servers and AI agents
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The GUI (``playnano play``) needs PySide6, which is large and is not needed for
+anything else. To use playNano only from Python, or for ``playnano process``,
+``analyze`` and ``wizard`` on a server or cluster, in a CI job, or as a dependency of
+another package, install it without the GUI (a headless install):
+
+.. code-block:: bash
+
+   python -m pip install playnano
+
+``playnano play`` then exits with the command that adds the GUI. To install everything
+(the GUI and the notebook dependencies), use ``python -m pip install "playnano[all]"``.
+
+.. tip::
+
+   With `uv <https://docs.astral.sh/uv/>`_, ``uv tool install "playnano[gui]"`` installs
+   the ``playnano`` command in its own environment.
 
 Notes & troubleshooting
 -----------------------
 
 - **PySide6 / Qt**
   The GUI uses ``PySide6-Essentials`` (the core Qt modules only), installed from PyPI by
-  ``pip install playnano``. Do **not** also install ``pyside6`` from conda-forge into the same
+  ``python -m pip install "playnano[gui]"``. Do **not** also install ``pyside6`` from conda-forge into the same
   environment: pip does not recognise it as ``PySide6-Essentials`` and installs a second copy of
   Qt into the same folder. If an environment already has conda's ``pyside6``, remove it and
   reinstall from pip:
@@ -110,15 +134,18 @@ the latest development version and make changes to the codebase.
    # 3) Install the package (from the project root)
    pip install -e .
 
-Optional dependencies for the documentation, the example notebooks and development are
-available as pip "extras". If you are contributing, install at least the ``dev`` extra,
-which includes the linting and testing tools:
+Optional dependencies for the GUI, the documentation, the example notebooks and
+development are available as pip "extras". If you are contributing, install at least the
+``dev`` extra, which includes the GUI and the linting and testing tools:
 
 .. code-block:: bash
 
-   pip install -e ".[docs]"       # docs build dependencies (Sphinx, theme, nbsphinx)
+   pip install -e ".[gui]"        # the GUI (PySide6)
+   pip install -e ".[docs]"       # docs build dependencies (Sphinx, theme, nbsphinx; includes gui)
    pip install -e ".[notebooks]"  # notebook/demo dependencies (Jupyter)
-   pip install -e ".[dev]"        # developer dependencies (linting, testing, pre-commit)
+   pip install -e ".[all]"        # gui and notebooks
+   pip install -e ".[test]"       # pytest and the test dependencies, without the GUI
+   pip install -e ".[dev]"        # developer dependencies (gui, test, linting, pre-commit)
 
 Developer usage
 ^^^^^^^^^^^^^^^
@@ -170,6 +197,8 @@ dependencies.
    conda activate playnano_env
    pip install -e .   # install playNano itself, from the project root
 
+The environment file already includes PySide6, so this gives the GUI too.
+
 The environment file installs:
 
 - Python 3.11 and the core scientific libraries (NumPy, SciPy, pandas, h5py, Pillow,
@@ -208,5 +237,8 @@ This project requires the following Python packages:
 - ``python-dateutil``
 - ``tifffile``
 - ``pyyaml``
-- ``PySide6-Essentials`` — for the GUI (the core Qt modules of PySide6)
 - `AFMReader <https://github.com/AFM-SPM/AFMReader>`_ — for reading ``.jpk``, ``.spm`` and ``.asd`` files
+
+Optional (the ``gui`` extra):
+
+- ``PySide6-Essentials`` — for the GUI (the core Qt modules of PySide6)

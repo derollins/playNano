@@ -72,11 +72,16 @@ Full documentation: <https://derollins.github.io/playNano/main/>
 
 ## 📦 Installation
 
-playNano needs Python 3.10–3.13 and is installed from PyPI:
+playNano needs Python 3.10–3.13 and is installed from PyPI, with the GUI:
 
 ```bash
-pip install playnano
+python -m pip install "playnano[gui]"
 ```
+
+Keep the quotes: without them, zsh (the macOS default shell) rejects the square brackets.
+
+**Without the GUI** (for scripts, servers, clusters and AI agents): `python -m pip install playnano` installs
+everything except `playnano play`, without Qt. Use this when playNano is a dependency of another package.
 
 Installing it in a virtual environment is recommended. New to Python? The
 [installation guide](https://derollins.github.io/playNano/main/installation.html) is written for beginners:

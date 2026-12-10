@@ -71,3 +71,40 @@ jobs:
           # PRs from forks have no token; a failed upload should not fail the tests.
           fail_ci_if_error: false
           verbose: true
+
+  # PySide6 is optional (the gui extra): everything except the GUI must work
+  # without it. Installs the test extra only, so neither PySide6 nor pytest-qt is
+  # present; tests/conftest.py skips the GUI tests.
+  test-without-gui:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install playNano without the GUI
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[test]
+
+      - name: Check PySide6 is not installed
+        run: python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('PySide6') is not None)"
+
+      - name: Run tests
+        run: python -m pytest
+        env:
+          PYTHONPATH: src
+
+      - name: playnano play says how to install the GUI
+        run: |
+          set +e
+          playnano play tests/resources/sample_0.h5-jpk > play.log 2>&1
+          status=$?
+          cat play.log
+          test "$status" -eq 1 && grep -q 'pip install "playnano\[gui\]"' play.log

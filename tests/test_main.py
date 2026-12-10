@@ -2,6 +2,7 @@
 
 import logging
 import sys
+from importlib.util import find_spec
 from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -12,6 +13,12 @@ import pytest
 from playnano.afm_stack import AFMImageStack
 from playnano.cli.entrypoint import main, setup_logging
 from playnano.utils.io_utils import prepare_output_directory, sanitize_output_name
+
+#: Skip tests of ``playnano play`` when the GUI is not installed: they reach
+#: :func:`playnano.cli.actions.require_gui` (the window itself is mocked).
+needs_gui = pytest.mark.skipif(
+    find_spec("PySide6") is None, reason='needs PySide6: pip install "playnano[gui]"'
+)
 
 
 def test_setup_logging_sets_correct_level():
@@ -32,6 +39,7 @@ def test_setup_logging_sets_correct_level():
     logger.removeHandler(handler)
 
 
+@needs_gui
 def test_parse_args_defaults(monkeypatch):
     """Test that main() runs without errors with default arguments."""
     monkeypatch.setattr(sys, "argv", ["prog", "play", "sample_path.jpk"])
@@ -209,6 +217,7 @@ def test_sanitize_output_name_trims_and_defaults():
     assert sanitize_output_name("   ", "fallback") == "fallback"
 
 
+@needs_gui
 def test_handle_play_file_not_found(tmp_path, caplog):
     """Test handle_play raises SystemExit if input file does not exist."""
     from argparse import Namespace
@@ -235,6 +244,7 @@ def test_handle_play_file_not_found(tmp_path, caplog):
     assert "Failed to load nonexistent.jpk" in caplog.text
 
 
+@needs_gui
 def test_handle_play_load_error(monkeypatch, tmp_path, caplog):
     """Test handle_play raises SystemExit if loading AFMImageStack fails."""
     from argparse import Namespace

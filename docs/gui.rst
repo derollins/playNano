@@ -3,7 +3,8 @@ GUI: Interactive Playback
 
 The ``playnano play`` subcommand launches the **interactive playNano GUI** -
 a PySide6 application for browsing, filtering, visualising, and exporting
-AFM stacks.
+AFM stacks. It is installed with the ``gui`` extra:
+``python -m pip install "playnano[gui]"`` (see :doc:`installation`).
 
 Overview
 --------
@@ -178,7 +179,8 @@ Troubleshooting & tips
 ----------------------
 
 - **PySide6 installation**: the GUI uses ``PySide6-Essentials`` from PyPI, which
-  ``pip install playnano`` installs for you. Avoid also installing ``pyside6`` from
+  ``python -m pip install "playnano[gui]"`` installs for you. If ``playnano play`` says the GUI
+  needs PySide6, playNano was installed without the ``gui`` extra; run that command. Avoid also installing ``pyside6`` from
   conda-forge in the same environment; see :doc:`installation` for how to fix an
   environment that has both.
 

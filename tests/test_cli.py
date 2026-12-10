@@ -11,6 +11,7 @@ import tempfile
 from argparse import Namespace
 from collections import UserDict
 from collections.abc import Sequence
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Optional, Union
@@ -53,6 +54,12 @@ from playnano.processing.masked_filters import register_mask_filters
 
 register_filters()
 register_masking()
+
+#: Skip tests of ``playnano play`` when the GUI is not installed: they reach
+#: :func:`playnano.cli.actions.require_gui` (the window itself is mocked).
+needs_gui = pytest.mark.skipif(
+    find_spec("PySide6") is None, reason='needs PySide6: pip install "playnano[gui]"'
+)
 
 
 @patch("playnano.cli.actions.process_stack", side_effect=Exception("boom"))
@@ -407,6 +414,7 @@ def test_wizard_analysis_export_refuses_to_overwrite_input(tmp_path):
     build_pipeline.assert_not_called()
 
 
+@needs_gui
 @patch("playnano.cli.actions.AFMImageStack.load_data", side_effect=Exception("err"))
 def test_play_pipeline_mode_load_error_exits(mock_load, caplog):
     """Test that play_pipeline_mode raises LoadError on loading failure."""
@@ -425,6 +433,7 @@ def test_play_pipeline_mode_load_error_exits(mock_load, caplog):
     assert "Failed to load in.jpk" in str(exc.value)
 
 
+@needs_gui
 @patch("playnano.cli.actions.gui_entry")
 @patch("playnano.cli.actions.AFMImageStack.load_data")
 def test_play_pipeline_mode_with_valid_zmin_zmax(
@@ -454,6 +463,7 @@ def test_play_pipeline_mode_with_valid_zmin_zmax(
     assert kwargs["zmax"] == 1.0
 
 
+@needs_gui
 @pytest.mark.parametrize(
     ("zmin", "zmax", "expected"),
     [
@@ -497,6 +507,7 @@ def test_play_pipeline_mode_invalid_zlimit_warns_and_uses_auto(
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
 
 
+@needs_gui
 @patch("playnano.cli.actions.parse_processing_file")
 @patch("playnano.cli.actions.gui_entry")
 @patch("playnano.cli.actions.AFMImageStack.load_data")
@@ -526,6 +537,7 @@ def test_play_pipeline_mode_uses_processing_file(
     mock_parse_file.assert_called_once_with("filters.yaml")
 
 
+@needs_gui
 @patch("playnano.cli.actions.parse_processing_string")
 @patch("playnano.cli.actions.gui_entry")
 @patch("playnano.cli.actions.AFMImageStack.load_data")
@@ -1837,6 +1849,7 @@ def test_process_pipeline_mode_loaderror(monkeypatch, tmp_path, caplog):
     assert "bad" in caplog.text
 
 
+@needs_gui
 def test_play_pipeline_mode_loaderror(monkeypatch):
     """Test that play_pipeline_mode handles LoadError."""
 
@@ -1852,6 +1865,7 @@ def test_play_pipeline_mode_loaderror(monkeypatch):
         actions.play_pipeline_mode("f", "c", None, None, None, None, 100, None)
 
 
+@needs_gui
 def test_play_pipeline_mode_invalid_zmin_zmax(monkeypatch):
     """Test that play_pipeline_mode handles invalid zmin/zmax."""
     monkeypatch.setattr(
@@ -2817,6 +2831,7 @@ def test_handle_play_allows_double_dash_in_folder_name():
     )
 
 
+@needs_gui
 def test_play_scale_bar_zero_is_passed_through(monkeypatch):
     """--scale-bar-nm 0 reaches the GUI as 0 (scale bar off), not 100."""
     stack = SimpleNamespace(frame_metadata=[], image_shape=(4, 4))

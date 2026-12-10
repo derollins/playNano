@@ -23,7 +23,10 @@ Install the latest release of **playNano** from PyPI using pip.
 
 .. code-block:: bash
 
-   pip install playnano
+   python -m pip install "playnano[gui]"
+
+Keep the quotes. Leave out ``[gui]`` to install without the GUI (``playnano play``), for example on a
+cluster; see :doc:`installation`.
 
 3. Quick verification
 ---------------------
