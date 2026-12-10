@@ -20,7 +20,12 @@ from AFMReader.jpk import load_jpk
 from playnano.afm_stack import AFMImageStack
 from playnano.io.formats._afmreader import unpack_afmreader_result
 from playnano.io.formats._frame_order import natural_sort_key, order_frame_files
-from playnano.utils.io_utils import build_frame_metadata
+from playnano.utils.io_utils import (
+    JPK_NO_DATA,
+    build_frame_metadata,
+    count_no_data,
+    log_no_data_frames,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +38,8 @@ TAG_END_DATE = "32774"
 TAG_SETTINGS = "32791"
 TAG_GRID_VLENGTH = "32835"  # slow-axis scan length, in metres
 TAG_GRID_JLENGTH = "32839"  # number of lines
+TAG_CHANNEL_NAME = "32848"  # channel name on each image page, e.g. "height"
+TAG_TRACE_RETRACE = "32849"  # 0 for trace, otherwise retrace
 
 
 def _extract_scan_rate(jpk_file: Path) -> float:
@@ -220,6 +227,50 @@ def _slow_axis_pixel_size(jpk_file: Path) -> float | None:
     return vlength / jlength * 1e9
 
 
+def _unscanned_pixels(
+    jpk_file: Path, channel: str, flip_image: bool
+) -> np.ndarray | None:
+    """
+    Return which pixels of a channel have no data, or None if unknown.
+
+    JPK writes :data:`~playnano.utils.io_utils.JPK_NO_DATA` (2**31 - 1) in the
+    raw data for pixels without valid data: the lines not scanned when a
+    recording is stopped partway through a frame, and scattered pixels (often
+    one near the start of a frame). AFMReader scales
+    that value like real data, so it is found here in the raw page instead. The
+    page is chosen as AFMReader chooses it (channel name and trace/retrace
+    tags), and flipped the same way.
+
+    Parameters
+    ----------
+    jpk_file : pathlib.Path
+        The ``.jpk`` file.
+    channel : str
+        Channel name as given to AFMReader, for example ``"height_trace"``.
+    flip_image : bool
+        Whether the image was flipped vertically on loading.
+
+    Returns
+    -------
+    numpy.ndarray of bool or None
+        True where the pixel has no data, in the loaded orientation; None
+        if the channel's page cannot be found.
+    """
+    try:
+        with tifffile.TiffFile(jpk_file) as tif:
+            for page in tif.pages[1:]:  # page 0 is the thumbnail
+                tags = page.tags
+                if TAG_CHANNEL_NAME not in tags or TAG_TRACE_RETRACE not in tags:
+                    continue
+                direction = "trace" if tags[TAG_TRACE_RETRACE].value == 0 else "retrace"
+                if f"{tags[TAG_CHANNEL_NAME].value}_{direction}" == channel:
+                    unscanned = page.asarray() == JPK_NO_DATA
+                    return np.flipud(unscanned) if flip_image else unscanned
+    except (OSError, ValueError, KeyError, tifffile.TiffFileError):
+        return None
+    return None
+
+
 def load_jpk_folder(
     folder_path: Path | str, channel: str, flip_image: bool = True
 ) -> AFMImageStack:
@@ -247,7 +298,8 @@ def load_jpk_folder(
         ``frame_metadata`` entry holds ``timestamp`` (s from the first frame),
         ``frame_pixel_size_nm`` (X), ``frame_pixel_size_y_nm`` (Y),
         ``line_rate``, ``frame_duration_s``,
-        ``start_epoch_ms`` and ``scan_direction``.
+        ``start_epoch_ms``, ``scan_direction``, ``unscanned_lines``,
+        ``no_data_pixels`` and ``no_data_value`` (see Notes).
         ``stack.acquisition["bidirectional"]`` records whether the scan was
         interlaced, worked out from the frame timing.
 
@@ -280,6 +332,16 @@ def load_jpk_folder(
     ``stack.acquisition["frame_order_source"]`` the time field, if any.
     The time is each file's ``StartDate`` tag (millisecond precision). For
     folders named as above, name order and time order agree.
+
+    JPK marks pixels without valid data with a "no data" value: whole lines
+    when a recording is stopped partway through a frame, and scattered pixels.
+    AFMReader scales it like real data, so these pixels load as a height that
+    was never measured. They are loaded unchanged. Each frame's
+    ``unscanned_lines`` counts the whole lines, ``no_data_pixels`` all such
+    pixels and ``no_data_value`` is the value they loaded as. One warning names
+    the frames (see :func:`~playnano.utils.io_utils.log_no_data_frames`) and
+    recommends the ``no_data_to_nan`` processing step, which sets them to NaN
+    as a recorded step.
     """
     folder = Path(folder_path)
     if not folder.is_dir():
@@ -331,6 +393,7 @@ def load_jpk_folder(
         bidirectional = _bidirectional_from_blob(jpk_files[0])
 
     frame_metadata = []
+    no_data_frames: list[tuple[int, str, int, int, int, int, float]] = []
 
     # Load all images
     for i, fpath in enumerate(jpk_files):
@@ -345,6 +408,25 @@ def load_jpk_folder(
         if img.shape != (height_px, width_px):
             raise ValueError(f"Inconsistent image shape in {fpath}")
         image_stack[i] = img
+        no_data = _unscanned_pixels(fpath, channel, flip_image)
+        unscanned_lines = no_data_pixels = no_data_value = None
+        if no_data is not None and no_data.shape == img.shape:
+            unscanned_lines, no_data_pixels = count_no_data(no_data)
+            if no_data_pixels:
+                # The value these pixels loaded as, read from the data itself
+                # so no_data_to_nan can find exactly these pixels.
+                no_data_value = float(image_stack[i][no_data][0])
+                no_data_frames.append(
+                    (
+                        i,
+                        fpath.name,
+                        unscanned_lines,
+                        height_px,
+                        no_data_pixels,
+                        no_data.size,
+                        no_data_value,
+                    )
+                )
 
         scan_direction = _scan_direction(fpath)
         pixel_size_y_nm = _slow_axis_pixel_size(fpath)
@@ -359,8 +441,12 @@ def load_jpk_folder(
                 frame_duration_s=float(frame_durations[i]),
                 start_epoch_ms=_to_epoch_ms(starts[i]),
                 scan_direction=scan_direction,
+                unscanned_lines=unscanned_lines,
+                no_data_pixels=no_data_pixels,
+                no_data_value=no_data_value,
             )
         )
+    log_no_data_frames(folder.name, no_data_frames)
 
     afm = AFMImageStack(
         data=image_stack,

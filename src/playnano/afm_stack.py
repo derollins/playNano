@@ -25,6 +25,7 @@ from playnano.processing import (
     stack_edit,
     video_processing,
 )
+from playnano.utils.decorators import takes_frame_metadata
 from playnano.utils.io_utils import FRAME_METADATA_KEYS
 from playnano.utils.time_utils import normalise_timestamps
 
@@ -628,6 +629,22 @@ class AFMImageStack:
 
             def filter_frame(i):
                 return masked_fn(arr[i], mask[i], **kwargs)
+
+        elif takes_frame_metadata(filter_fn):
+            logger.debug(f"{step_name} filter applied with each frame's metadata.")
+            label = f"Filter '{step_name}'"
+            if len(self.frame_metadata) != n_frames:
+                raise ProcessingError(
+                    f"{label} needs each frame's metadata, but the stack has "
+                    f"{len(self.frame_metadata)} metadata entries for "
+                    f"{n_frames} frames."
+                )
+
+            def filter_frame(i):
+                # A copy, so a filter cannot change the stack's metadata.
+                return filter_fn(
+                    arr[i], frame_metadata=dict(self.frame_metadata[i]), **kwargs
+                )
 
         else:
             logger.debug(f"{step_name} filter applied without mask.")

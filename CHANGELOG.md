@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gaussian_nm` filter: Gaussian smoothing with its width in nm.** `sigma_nm` is converted to pixels with each
+  frame's own pixel size (X and Y separately for non-square pixels), so the smoothing covers the same distance on
+  the surface when the pixel size changes during a recording. NaN pixels are handled as in `gaussian_filter`.
 - **"Available Plugins" in the README and a "Related software" docs page.** The README lists the packages that
   add steps to playNano (pnanolocz, afmlevel, playNano-plugins) with how to install each; the longer descriptions
   of TopoStats, AFMReader and NanoLocz moved from the README to the new docs page, which also lists the plugins.
@@ -54,8 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - **`playnano.utils.versioning` is now `playnano.utils.decorators`.** The module holds the decorators for
-  processing step functions, starting with `versioned_filter`. `from playnano.utils.versioning import
-  versioned_filter` still works, with a `DeprecationWarning`, and will be removed in a future release (#ISSUE).
+  processing step functions: `versioned_filter`, and the new `uses_frame_metadata` and `takes_frame_metadata`.
+  `from playnano.utils.versioning import versioned_filter` still works, with a `DeprecationWarning`, and will be
+  removed in a future release (#ISSUE).
 
 ### Removed
 
@@ -68,6 +72,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **JPK pixels without data are reported, and a new `no_data_to_nan` filter sets them to NaN.** JPK marks lines
+  not scanned (when a recording is stopped partway through a frame) and other pixels without valid data with a "no
+  data" value (2³¹ − 1), which loads as a height that was never measured (in one example −436 nm on a surface at
+  +450 nm). `.jpk` folders and `.h5-jpk` files still load these values unchanged, but each frame's metadata now has
+  `unscanned_lines`, `no_data_pixels` and `no_data_value`, and one warning names the affected frames and recommends
+  the new filter. `no_data_to_nan` sets exactly these pixels to NaN as a recorded processing step; it is the first
+  built-in filter to be passed each frame's metadata, which the pipeline does (as a copy) for any filter, plugin or
+  custom step with a `frame_metadata` parameter; the new `uses_frame_metadata` decorator declares the keys a filter
+  reads, and the pipeline warns when frames lack them. OME-TIFF files do not keep `no_data_value`, so on a stack
+  reloaded from one the step changes nothing and logs a warning (#ISSUE).
 - **`pixel_size_nm` follows the first frame after frames are removed.** `stack[a:b]` and the stack edits
   (`drop_frames`, `drop_frame_range`, `select_frames`, `select_frame_range`, `drop_final_frames`) kept the
   original first frame's pixel size, so after removing frames of another size the stack-level value was wrong and

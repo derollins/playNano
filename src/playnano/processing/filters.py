@@ -14,7 +14,7 @@ import warnings
 import numpy as np
 from scipy import ndimage
 
-from playnano.utils.decorators import versioned_filter
+from playnano.utils.decorators import uses_frame_metadata, versioned_filter
 
 logger = logging.getLogger(__name__)
 
@@ -296,9 +296,13 @@ def gaussian_filter(data: np.ndarray, sigma: float = 1.0) -> np.ndarray:
     See Also
     --------
     scipy.ndimage.gaussian_filter : The function used.
+    gaussian_nm : The same filter with its width in nanometres.
 
     Notes
     -----
+    Also called by ``gaussian_nm``: bump its version when this function's
+    results change.
+
     NaN and infinite pixels stay NaN or infinite, and do not spread:
 
     - If they form bands around a fully finite rectangle, as NaN padding from
@@ -359,6 +363,131 @@ def vertical_flip(data: np.ndarray) -> np.ndarray:
     return np.flipud(data)
 
 
+@versioned_filter("0.1.0")
+@uses_frame_metadata("frame_pixel_size_nm")
+def gaussian_nm(
+    data: np.ndarray, frame_metadata: dict | None = None, sigma_nm: float = 2.0
+) -> np.ndarray:
+    """
+    Smooth the image with a Gaussian filter whose width is in nanometres.
+
+    Like :func:`gaussian_filter`, but ``sigma_nm`` is converted to pixels with
+    each frame's own pixel size, so the smoothing covers the same distance on
+    the surface when the pixel size changes during a recording. With
+    non-square pixels, X and Y are converted separately.
+
+    Parameters
+    ----------
+    data : numpy.ndarray
+        2D AFM image.
+    frame_metadata : dict, optional
+        The frame's metadata, passed by the processing pipeline; it cannot be
+        set as a step parameter. ``frame_pixel_size_nm`` (X) is needed;
+        ``frame_pixel_size_y_nm`` is used for Y if present, otherwise X.
+    sigma_nm : float, optional
+        Standard deviation of the Gaussian kernel, in nm. Default is 2.0.
+
+    Returns
+    -------
+    numpy.ndarray
+        Smoothed image, with the same dtype as ``data``.
+
+    Raises
+    ------
+    ValueError
+        If ``sigma_nm`` is negative, or the frame's metadata has no positive
+        ``frame_pixel_size_nm``.
+
+    See Also
+    --------
+    gaussian_filter : Does the smoothing; NaN pixels are handled as there.
+
+    Examples
+    --------
+    >>> frame = np.zeros((5, 5))
+    >>> frame[2, 2] = 1.0
+    >>> smoothed = gaussian_nm(frame, {"frame_pixel_size_nm": 2.0}, sigma_nm=2.0)
+    >>> bool(np.isclose(smoothed.sum(), 1.0, atol=0.05))
+    True
+    """
+    if sigma_nm < 0:
+        raise ValueError(f"sigma_nm must be 0 or more, not {sigma_nm}.")
+    metadata = frame_metadata or {}
+    pixel_size_x_nm = metadata.get("frame_pixel_size_nm")
+    if pixel_size_x_nm is None or not pixel_size_x_nm > 0:
+        raise ValueError(
+            "gaussian_nm needs the frame's pixel size (frame_pixel_size_nm in its "
+            f"metadata), but it is {pixel_size_x_nm!r}."
+        )
+    pixel_size_y_nm = metadata.get("frame_pixel_size_y_nm") or pixel_size_x_nm
+    # Axis 0 is rows (Y), axis 1 is columns (X).
+    sigma_px = (sigma_nm / pixel_size_y_nm, sigma_nm / pixel_size_x_nm)
+    return gaussian_filter(data, sigma=sigma_px)
+
+
+@versioned_filter("0.1.0")
+@uses_frame_metadata("no_data_value")
+def no_data_to_nan(data: np.ndarray, frame_metadata: dict | None = None) -> np.ndarray:
+    """
+    Set the pixels the file marks as having no data to NaN.
+
+    Some files mark pixels without valid data with a placeholder value: JPK
+    files, for example, for the lines not scanned when a recording is stopped
+    partway through a frame, and for scattered pixels. The reader loads them
+    as stored, which looks like a height that was never measured, and records
+    in each frame's metadata how many there are (``no_data_pixels``) and the
+    value they loaded as (``no_data_value``). This step sets exactly those
+    pixels to NaN, which the other processing steps skip. Use it as the first
+    step (stack edits may come before it), while the data still hold the
+    loaded values.
+
+    Parameters
+    ----------
+    data : numpy.ndarray
+        2D AFM image.
+    frame_metadata : dict, optional
+        The frame's metadata, passed by the processing pipeline; it cannot be
+        set as a step parameter. If it has no ``no_data_value``, the frame is
+        returned unchanged.
+
+    Returns
+    -------
+    numpy.ndarray
+        A float copy of the image with the no-data pixels set to NaN.
+
+    Raises
+    ------
+    ValueError
+        If the number of pixels holding ``no_data_value`` is not the frame's
+        ``no_data_pixels``: the data were changed by an earlier step, so the
+        pixels can no longer be found.
+
+    Examples
+    --------
+    >>> frame = np.array([[1.0, 2.0], [-436.0, -436.0]])
+    >>> no_data_to_nan(frame, {"no_data_value": -436.0, "no_data_pixels": 2})
+    array([[ 1.,  2.],
+           [nan, nan]])
+    """
+    result = np.array(data, dtype=np.result_type(data, np.float32), copy=True)
+    metadata = frame_metadata or {}
+    no_data_value = metadata.get("no_data_value")
+    if no_data_value is None:
+        return result
+    no_data = result == no_data_value
+    expected = metadata.get("no_data_pixels")
+    found = int(no_data.sum())
+    if expected is not None and found != expected:
+        raise ValueError(
+            f"found {found} pixels with the no-data value {no_data_value:g}, but "
+            f"the file marked {expected}. The data were changed by an earlier "
+            "step; put no_data_to_nan first (only stack edits may come before "
+            "it)."
+        )
+    result[no_data] = np.nan
+    return result
+
+
 def register_filters():
     """
     Return the built-in 2D filters.
@@ -376,5 +505,7 @@ def register_filters():
         "zero_median": zero_median,
         "polynomial_flatten": polynomial_flatten,
         "gaussian_filter": gaussian_filter,
+        "gaussian_nm": gaussian_nm,
         "vertical_flip": vertical_flip,
+        "no_data_to_nan": no_data_to_nan,
     }

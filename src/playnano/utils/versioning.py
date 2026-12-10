@@ -1,9 +1,9 @@
 """
 Deprecated: use :mod:`playnano.utils.decorators` instead.
 
-This module was renamed to :mod:`playnano.utils.decorators`. Importing it still
-works, with a :class:`DeprecationWarning`, and will stop working in a future
-release.
+This module was renamed to :mod:`playnano.utils.decorators`, which also holds
+the decorators for filters that read frame metadata. Importing it still works,
+with a :class:`DeprecationWarning`, and will stop working in a future release.
 """
 
 import warnings
