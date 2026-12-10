@@ -1,12 +1,22 @@
 """Tests for non-square pixels, resampling and pixel-size changes (#155)."""
 
+import logging
+import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import h5py
 import numpy as np
 import pytest
 import tifffile
 
+from playnano.afm_stack import AFMImageStack
+from playnano.cli.entrypoint import main
+from playnano.io.data_loaders import (
+    load_h5_bundle,
+    load_npz_bundle,
+)
+from playnano.io.export_data import save_h5_bundle, save_npz_bundle
 from playnano.io.formats.read_aris import load_slow_axis_pixel_sizes
 from playnano.io.formats.read_h5jpk import (
     _jpk_pixel_to_nm_scaling_h5,
@@ -17,8 +27,75 @@ from playnano.io.formats.read_jpk_folder import (
 )
 from playnano.io.formats.read_spm_folder import _slow_axis_pixel_size, parse_spm_header
 from playnano.io.loader import load_afm_stack
+from playnano.io.pixel_size import (
+    _resample_axis,
+    check_pixel_sizes,
+    frame_pixel_sizes,
+    resample_to_square_pixels,
+)
+
+
+def _stack(data, pixel_size_x, pixel_size_y, n_frames=None):
+    """Make a stack whose frames have the given X and Y pixel sizes."""
+    n_frames = data.shape[0] if n_frames is None else n_frames
+    metadata = [
+        {"frame_pixel_size_nm": pixel_size_x, "frame_pixel_size_y_nm": pixel_size_y}
+        for _ in range(n_frames)
+    ]
+    return AFMImageStack(
+        data,
+        pixel_size_nm=pixel_size_x,
+        channel="height_trace",
+        file_path="synthetic.h5-jpk",
+        frame_metadata=metadata,
+    )
+
+
+def _warnings(caplog, text):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and text in record.getMessage()
+    ]
+
 
 # --- Reading the Y pixel size ---------------------------------------------
+
+
+def test_spm_sample_has_non_square_pixels(resource_path, caplog):
+    """The spm_folder_0 sample is a 1 µm square scanned with 512 x 256 pixels."""
+    with caplog.at_level(logging.WARNING):
+        stack = load_afm_stack(resource_path / "spm_folder_0", channel="Height")
+    assert stack.data.shape[1:] == (256, 512)
+    for metadata in stack.frame_metadata:
+        assert metadata["frame_pixel_size_nm"] == pytest.approx(1000 / 512)
+        assert metadata["frame_pixel_size_y_nm"] == pytest.approx(1000 / 256)
+    (warning,) = _warnings(caplog, "pixels are not square")
+    assert "1.953 nm along X" in warning
+    assert "3.906 nm along Y" in warning
+    assert "square_pixels=True" in warning
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "channel"),
+    [
+        ("sample_0.h5-jpk", "height_trace"),
+        ("aris_sample_0.aris", "HeightTrace"),
+        ("asd_sample_0.asd", "TP"),
+        ("jpk_folder_0", "height_trace"),
+    ],
+)
+def test_square_pixel_samples_record_y_and_do_not_warn(
+    resource_path, relative_path, channel, caplog
+):
+    """Square-pixel samples record a Y size equal to X and give no warning."""
+    with caplog.at_level(logging.WARNING):
+        stack = load_afm_stack(resource_path / relative_path, channel=channel)
+    for metadata in stack.frame_metadata:
+        assert metadata["frame_pixel_size_y_nm"] == pytest.approx(
+            metadata["frame_pixel_size_nm"]
+        )
+    assert not _warnings(caplog, "pixels are not square")
 
 
 @pytest.mark.parametrize(
@@ -163,6 +240,26 @@ def test_jpk_folder_slow_axis_pixel_size_without_tags(tmp_path):
     assert _jpk_folder_slow_axis_pixel_size(path) is None
 
 
+def test_asd_non_square_pixels_warn(resource_path, monkeypatch, caplog):
+    """Test that an .asd header with y_nm / y_pixels different from X gives Y size."""
+    from AFMReader.asd import load_asd
+
+    from playnano.io.formats import _afmreader, read_asd
+
+    image, pixel_size, metadata = _afmreader.unpack_afmreader_result(
+        load_asd(resource_path / "asd_sample_0.asd", "TP")
+    )
+    metadata = dict(metadata, y_nm=200)  # 100 x 200 nm over 200 x 200 pixels
+    monkeypatch.setattr(
+        read_asd, "load_asd", lambda path, channel: (image, pixel_size, metadata)
+    )
+    with caplog.at_level(logging.WARNING):
+        stack = load_afm_stack(resource_path / "asd_sample_0.asd", channel="TP")
+    assert stack.frame_metadata[0]["frame_pixel_size_nm"] == pytest.approx(0.5)
+    assert stack.frame_metadata[0]["frame_pixel_size_y_nm"] == pytest.approx(1.0)
+    assert _warnings(caplog, "pixels are not square")
+
+
 def _write_aris(path, frame_overrides):
     """Write the parts of an .aris file that the Y pixel size needs."""
     with h5py.File(path, "w") as file:
@@ -214,6 +311,29 @@ def _spm_copy_with_header(source_folder, tmp_path, replacements):
     return folder
 
 
+def test_spm_rectangular_scan_with_square_pixels_is_not_flagged(
+    resource_path, tmp_path, caplog
+):
+    """
+    Aspect Ratio 2:1 with Scan Size "1 1 ~m": a 1 µm x 0.5 µm scan at 512 x 256.
+
+    The second Scan Size value repeats the fast length, so the pixels are square
+    (1.953 nm). Reading it as the slow length would wrongly report 3.9 nm.
+    """
+    folder = _spm_copy_with_header(
+        resource_path / "spm_folder_0",
+        tmp_path,
+        [(b"Aspect Ratio: 1:1", b"Aspect Ratio: 2:1")],
+    )
+    with caplog.at_level(logging.WARNING):
+        stack = load_afm_stack(folder, channel="Height")
+    assert stack.frame_metadata[0]["frame_pixel_size_y_nm"] == pytest.approx(1000 / 512)
+    assert not _warnings(caplog, "pixels are not square")
+    resampled = load_afm_stack(folder, channel="Height", square_pixels=True)
+    assert resampled.data.shape == (4, 256, 512)
+    assert "resampled_to_square_pixels" not in resampled.acquisition
+
+
 def test_spm_lines_set_alone_does_not_change_y(resource_path, tmp_path, caplog):
     """
     The image section (256 lines over a 1:1 area) decides Y, not ``Lines``.
@@ -259,3 +379,280 @@ def test_spm_header_sections_are_paired(tmp_path):
     header = parse_spm_header(path)
     for rows in (1, 2):
         assert _slow_axis_pixel_size(header, rows) == pytest.approx(1000 / 512)
+
+
+def test_square_pixels_resamples_spm_sample(resource_path):
+    """square_pixels=True resamples the .spm sample to 512 x 512 and records it."""
+    stack = load_afm_stack(
+        resource_path / "spm_folder_0", channel="Height", square_pixels=True
+    )
+    assert stack.data.shape == (4, 512, 512)
+    assert stack.pixel_size_nm == pytest.approx(1000 / 512)
+    for pixel_size_x, pixel_size_y in frame_pixel_sizes(stack):
+        assert pixel_size_x == pytest.approx(1000 / 512)
+        assert pixel_size_y == pytest.approx(1000 / 512)
+    record = stack.acquisition["resampled_to_square_pixels"]
+    assert record["original_shape"] == [256, 512]
+    assert record["shape"] == [512, 512]
+    assert record["frames"] == [0, 1, 2, 3]
+    assert record["method"].startswith("linear")
+    (run,) = record["runs"]
+    assert run["frames"] == [0, 3]
+    assert run["original_pixel_size_nm"] == pytest.approx(
+        {"x": 1000 / 512, "y": 1000 / 256}
+    )
+    assert run["target_pixel_size_nm"] == pytest.approx(1000 / 512)
+    assert run["pixel_size_nm"] == pytest.approx({"x": 1000 / 512, "y": 1000 / 512})
+    assert record["resampled_axis"] == "y"
+    assert record["playnano_version"]
+    assert "calibration" in record["note"]
+
+
+def test_square_pixels_leaves_square_files_unchanged(resource_path):
+    """square_pixels=True leaves a file with square pixels unchanged."""
+    path = resource_path / "sample_0.h5-jpk"
+    plain = load_afm_stack(path)
+    resampled = load_afm_stack(path, square_pixels=True)
+    np.testing.assert_array_equal(plain.data, resampled.data)
+    assert "resampled_to_square_pixels" not in resampled.acquisition
+
+
+def test_resampling_keeps_a_linear_ramp_linear():
+    """Height = distance along Y stays so at the new pixel centres."""
+    rows = np.arange(10)
+    frame = np.repeat(((rows + 0.5) * 4.0)[:, None], 6, axis=1)  # 4 nm rows
+    stack = _stack(frame[None].copy(), pixel_size_x=2.0, pixel_size_y=4.0)
+    resample_to_square_pixels(stack)
+    assert stack.data.shape == (1, 20, 6)
+    new_centres = (np.arange(20) + 0.5) * 2.0
+    # Interior rows are interpolated exactly; the edge rows take the nearest value.
+    np.testing.assert_allclose(stack.data[0, 1:-1, 0], new_centres[1:-1])
+    assert stack.data.min() >= frame.min() and stack.data.max() <= frame.max()
+
+
+@pytest.mark.parametrize(("axis", "new_length"), [(0, 74), (0, 51), (1, 61)])
+def test_resampling_matches_scipy_linear_zoom(axis, new_length):
+    """Without NaNs, the interpolation equals scipy's linear zoom in grid mode."""
+    from scipy import ndimage
+
+    frame = np.random.default_rng(0).normal(size=(37, 23))
+    factors = [1.0, 1.0]
+    factors[axis] = new_length / frame.shape[axis]
+    expected = ndimage.zoom(frame, factors, order=1, mode="nearest", grid_mode=True)
+    np.testing.assert_allclose(
+        _resample_axis(frame, axis, new_length), expected, atol=1e-12
+    )
+
+
+def test_resampling_x_when_x_pixels_are_larger():
+    """When X pixels are larger, X is resampled to the Y size."""
+    stack = _stack(np.ones((2, 8, 5)), pixel_size_x=3.0, pixel_size_y=1.0)
+    resample_to_square_pixels(stack)
+    assert stack.data.shape == (2, 8, 15)
+    assert frame_pixel_sizes(stack) == [(1.0, 1.0), (1.0, 1.0)]
+    assert stack.pixel_size_nm == 1.0
+
+
+def test_resampling_does_not_spread_nan_beyond_neighbours():
+    """A NaN affects only the new pixels interpolated from it."""
+    frame = np.zeros((10, 10))
+    frame[5, 5] = np.nan
+    stack = _stack(frame[None].copy(), pixel_size_x=1.0, pixel_size_y=2.0)
+    resample_to_square_pixels(stack)
+    nan_rows, nan_cols = np.nonzero(np.isnan(stack.data[0]))
+    assert set(nan_cols) == {5}
+    assert set(nan_rows) <= {9, 10, 11, 12}
+    assert np.isfinite(stack.data).sum() == stack.data.size - len(nan_rows)
+
+
+def test_resampling_integer_data_gives_floats():
+    """Resampling integer data gives floating-point data."""
+    stack = _stack(np.ones((1, 4, 4), dtype=np.int16), 1.0, 2.0)
+    resample_to_square_pixels(stack)
+    assert np.issubdtype(stack.data.dtype, np.floating)
+    assert stack.data.shape == (1, 8, 4)
+
+
+def test_resampling_refuses_processed_stacks():
+    """Resampling a stack with processed data raises ValueError."""
+    stack = _stack(np.zeros((1, 4, 4)), 1.0, 2.0)
+    stack.processed["raw"] = stack.data.copy()
+    with pytest.raises(ValueError, match="original instrument file"):
+        resample_to_square_pixels(stack)
+
+
+def test_resampling_refuses_frames_that_would_differ_in_shape():
+    """Resampling raises if the resampled frames would differ in shape."""
+    stack = _stack(np.zeros((2, 4, 4)), 1.0, 2.0)
+    stack.frame_metadata[1]["frame_pixel_size_y_nm"] = 1.0  # square
+    with pytest.raises(ValueError, match="different shapes"):
+        resample_to_square_pixels(stack)
+
+
+def test_check_pixel_sizes_without_y_sizes_does_nothing(caplog):
+    """A stack with no Y sizes is left alone, with no warning."""
+    stack = AFMImageStack(np.zeros((2, 4, 4)), 1.0, "height_trace", "plain.npz")
+    with caplog.at_level(logging.WARNING):
+        assert check_pixel_sizes(stack, square_pixels=True) is stack
+    assert stack.data.shape == (2, 4, 4)
+    assert not caplog.records
+
+
+def test_check_pixel_sizes_names_only_the_non_square_frames(caplog):
+    """The non-square warning names only the frames with non-square pixels."""
+    stack = _stack(np.zeros((4, 4, 4)), 1.0, 1.0)
+    for frame_index in (1, 2):
+        stack.frame_metadata[frame_index]["frame_pixel_size_y_nm"] = 2.0
+    with caplog.at_level(logging.WARNING):
+        check_pixel_sizes(stack)
+    (warning,) = _warnings(caplog, "pixels are not square")
+    assert "frames 1–2" in warning
+
+
+def test_small_differences_count_as_square(caplog):
+    """X and Y sizes within 1% count as square: no warning, no resampling."""
+    stack = _stack(np.zeros((1, 4, 4)), 1.0, 1.005)
+    with caplog.at_level(logging.WARNING):
+        check_pixel_sizes(stack, square_pixels=True)
+    assert stack.data.shape == (1, 4, 4)
+    assert not _warnings(caplog, "pixels are not square")
+
+
+@pytest.mark.parametrize(
+    ("save", "load"),
+    [(save_npz_bundle, load_npz_bundle), (save_h5_bundle, load_h5_bundle)],
+    ids=["npz", "h5"],
+)
+def test_resampling_record_survives_a_bundle(resource_path, tmp_path, save, load):
+    """The resampling record and Y sizes survive saving and loading a bundle."""
+    stack = load_afm_stack(
+        resource_path / "spm_folder_0", channel="Height", square_pixels=True
+    )
+    path = tmp_path / "resampled"
+    save(path, stack)
+    saved_file = next(tmp_path.glob("resampled*"))
+    reloaded = load(saved_file)
+    assert reloaded.data.shape == (4, 512, 512)
+    record = reloaded.acquisition["resampled_to_square_pixels"]
+    assert record["original_shape"] == [256, 512]
+    assert reloaded.frame_metadata[0]["frame_pixel_size_y_nm"] == pytest.approx(
+        1000 / 512
+    )
+
+
+def test_square_pixels_refused_for_a_processed_bundle(resource_path, tmp_path):
+    """square_pixels=True on a bundle with processed data raises ValueError."""
+    stack = load_afm_stack(resource_path / "spm_folder_0", channel="Height")
+    stack.processed["raw"] = stack.data.copy()
+    save_npz_bundle(tmp_path / "processed", stack)
+    saved_file = next(tmp_path.glob("processed*"))
+    with pytest.raises(ValueError, match="original instrument file"):
+        load_afm_stack(saved_file, square_pixels=True)
+
+
+def test_load_data_passes_square_pixels(resource_path):
+    """AFMImageStack.load_data passes square_pixels on to the loader."""
+    stack = AFMImageStack.load_data(
+        resource_path / "spm_folder_0", channel="Height", square_pixels=True
+    )
+    assert stack.data.shape == (4, 512, 512)
+
+
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [
+        (["process"], "playnano.cli.handlers.process_pipeline_mode"),
+        (
+            ["analyze", "--analysis-steps", "feature_detection"],
+            "playnano.cli.handlers.analyze_pipeline_mode",
+        ),
+        (["play"], "playnano.cli.handlers.play_pipeline_mode"),
+    ],
+)
+@pytest.mark.parametrize("flag", [True, False])
+def test_square_pixels_flag_reaches_the_command(monkeypatch, command, target, flag):
+    """--square-pixels reaches the process, analyze and play modes."""
+    argv = ["playnano", command[0], "input.spm", *command[1:]]
+    argv += ["--square-pixels"] if flag else []
+    monkeypatch.setattr(sys, "argv", argv)
+    with patch(target) as mode:
+        main()
+    assert mode.call_args.kwargs["square_pixels"] is flag
+
+
+def test_square_pixels_flag_reaches_the_wizard(monkeypatch):
+    """--square-pixels reaches the wizard."""
+    monkeypatch.setattr(
+        sys, "argv", ["playnano", "wizard", "input.spm", "--square-pixels"]
+    )
+    with patch("playnano.cli.handlers.Wizard") as wizard:
+        main()
+    assert wizard.call_args.kwargs["square_pixels"] is True
+
+
+# --- Media export scale bar -------------------------------------------------
+
+
+def test_non_square_bundle_saved_without_resampling_warns_again(
+    resource_path, tmp_path, caplog
+):
+    """A non-square stack saved as a bundle warns again when reloaded."""
+    stack = load_afm_stack(resource_path / "spm_folder_0", channel="Height")
+    save_npz_bundle(tmp_path / "plain", stack)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        reloaded = load_afm_stack(next(tmp_path.glob("plain*")))
+    assert reloaded.data.shape == (4, 256, 512)
+    assert _warnings(caplog, "pixels are not square")
+
+
+def test_non_square_frames_with_gaps_are_named(caplog):
+    """Non-square frames with gaps are named as single frames and ranges."""
+    stack = _stack(np.zeros((6, 4, 4)), 1.0, 1.0)
+    for frame_index in (0, 3, 4, 5):
+        stack.frame_metadata[frame_index]["frame_pixel_size_y_nm"] = 2.0
+    with caplog.at_level(logging.WARNING):
+        check_pixel_sizes(stack)
+    (warning,) = _warnings(caplog, "pixels are not square")
+    assert "frames 0, 3\u20135" in warning
+
+
+def test_unknown_x_size_falls_back_to_the_stack_size(caplog):
+    """A frame whose frame_pixel_size_nm is None uses the stack's pixel size."""
+    stack = AFMImageStack(
+        np.zeros((1, 4, 4)),
+        1.0,
+        "height_trace",
+        "partial.npz",
+        frame_metadata=[{"frame_pixel_size_nm": None, "frame_pixel_size_y_nm": 2.0}],
+    )
+    assert frame_pixel_sizes(stack) == [(1.0, 2.0)]
+    with caplog.at_level(logging.WARNING):
+        check_pixel_sizes(stack)
+    assert _warnings(caplog, "pixels are not square")
+
+
+# --- The warning's step, pixel_size_nm after frame edits, and one
+#  resampling record per run of pixel size -----------------------
+
+
+def test_resampling_record_has_one_entry_per_run_of_pixel_size():
+    """Frames resampled at different pixel sizes each get their own record entry."""
+    stack = AFMImageStack(
+        np.zeros((5, 4, 4)),
+        2.0,
+        "height_trace",
+        "zoom.aris",
+        frame_metadata=[{"frame_pixel_size_nm": 2.0, "frame_pixel_size_y_nm": 4.0}] * 2
+        + [{"frame_pixel_size_nm": 1.0, "frame_pixel_size_y_nm": 2.0}] * 3,
+    )
+    # Each frame needs its own metadata dict, as a reader would give.
+    stack.frame_metadata = [dict(metadata) for metadata in stack.frame_metadata]
+    resample_to_square_pixels(stack)
+    record = stack.acquisition["resampled_to_square_pixels"]
+    assert record["frames"] == [0, 1, 2, 3, 4]
+    assert [run["frames"] for run in record["runs"]] == [[0, 1], [2, 4]]
+    assert record["runs"][0]["original_pixel_size_nm"] == {"x": 2.0, "y": 4.0}
+    assert record["runs"][0]["target_pixel_size_nm"] == 2.0
+    assert record["runs"][1]["original_pixel_size_nm"] == {"x": 1.0, "y": 2.0}
+    assert record["runs"][1]["pixel_size_nm"] == pytest.approx({"x": 1.0, "y": 1.0})

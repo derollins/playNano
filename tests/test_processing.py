@@ -23,7 +23,9 @@ def test_process_stack_runs_pipeline(mock_pipeline_cls, mock_load_data):
     result = core.process_stack(Path("file.jpk"), "Height", steps)
 
     # Check loading
-    mock_load_data.assert_called_once_with(Path("file.jpk"), channel="Height")
+    mock_load_data.assert_called_once_with(
+        Path("file.jpk"), channel="Height", square_pixels=False
+    )
     # Check pipeline created and filters added
     mock_pipeline_cls.assert_called_once_with(mock_stack)
     mock_pipeline.add_filter.assert_any_call("zero_mean", axis=0)
@@ -61,4 +63,6 @@ def test_process_stack_raises_on_load_error(mock_load_data):
     with pytest.raises(LoadError, match="Failed to load"):
         actions.process_stack(Path("missing.jpk"), "Height", [])
 
-    mock_load_data.assert_called_once_with(Path("missing.jpk"), channel="Height")
+    mock_load_data.assert_called_once_with(
+        Path("missing.jpk"), channel="Height", square_pixels=False
+    )

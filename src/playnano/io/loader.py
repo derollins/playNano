@@ -13,6 +13,9 @@ Load AFM videos from instrument files and from playNano's own exports.
   ``.tif`` or ``.tiff`` (:mod:`~playnano.io.data_loaders`).
 
 Extensions are matched without regard to case.
+
+After reading, :func:`playnano.io.pixel_size.check_pixel_sizes` warns if the
+pixels are not square, or resamples them if ``square_pixels=True``.
 """
 
 import logging
@@ -29,6 +32,7 @@ from playnano.io.formats.read_asd import load_asd_file
 from playnano.io.formats.read_h5jpk import load_h5jpk
 from playnano.io.formats.read_jpk_folder import load_jpk_folder
 from playnano.io.formats.read_spm_folder import load_spm_folder
+from playnano.io.pixel_size import check_pixel_sizes
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +142,9 @@ def get_loader_for_file(
     raise ValueError(f"Unsupported file type: {ext}")
 
 
-def load_afm_stack(file_path: Path, channel: str = "height_trace") -> AFMImageStack:
+def load_afm_stack(
+    file_path: Path, channel: str = "height_trace", square_pixels: bool = False
+) -> AFMImageStack:
     """
     Load an AFM video from a file or a folder of frame files.
 
@@ -154,6 +160,14 @@ def load_afm_stack(file_path: Path, channel: str = "height_trace") -> AFMImageSt
         Channel to load, for example ``"height_trace"`` for ``.h5-jpk`` files.
         Channel names depend on the format. Ignored for NPZ and HDF5 bundles.
         Default is ``"height_trace"``.
+    square_pixels : bool, optional
+        If True and the pixels are not square (the X and Y pixel sizes differ
+        by more than 1%), resample the frames so they are: the axis with the
+        larger pixel size is resampled to the smaller size by linear
+        interpolation, and ``stack.acquisition["resampled_to_square_pixels"]``
+        records what was done. If False, a warning names the two sizes. See
+        :func:`playnano.io.pixel_size.resample_to_square_pixels`. Default is
+        False.
 
     Returns
     -------
@@ -165,7 +179,9 @@ def load_afm_stack(file_path: Path, channel: str = "height_trace") -> AFMImageSt
     FileNotFoundError
         If the path does not exist, or a folder contains no known file type.
     ValueError
-        If the file type is not supported.
+        If the file type is not supported, or ``square_pixels`` is True and the
+        frames cannot be resampled (see
+        :func:`playnano.io.pixel_size.resample_to_square_pixels`).
 
     See Also
     --------
@@ -203,7 +219,7 @@ def load_afm_stack(file_path: Path, channel: str = "height_trace") -> AFMImageSt
         logger.debug(
             f"Loading folder {file_path} with loader {loader.__name__} for extension {ext}"  # noqa: E501
         )
-        return loader(file_path, channel=channel)
+        stack = loader(file_path, channel=channel)
 
     # Load file
     elif file_path.is_file():
@@ -213,7 +229,9 @@ def load_afm_stack(file_path: Path, channel: str = "height_trace") -> AFMImageSt
             f"Loading file {file_path} with loader {loader.__name__} for extension {ext}"  # noqa: E501
         )
 
-        return loader(file_path, channel=channel)
+        stack = loader(file_path, channel=channel)
 
     else:
         raise FileNotFoundError(f"{file_path} is neither a file nor a directory.")
+
+    return check_pixel_sizes(stack, square_pixels=square_pixels)

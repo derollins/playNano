@@ -113,7 +113,10 @@ def test_process_pipeline_mode_flow(
     )
     mock_parse.assert_called_once()
     mock_proc.assert_called_once_with(
-        Path("in.jpk"), "ch", [("f1", {}), ("f2", {"a": 1})]
+        Path("in.jpk"),
+        "ch",
+        [("f1", {}), ("f2", {"a": 1})],
+        square_pixels=False,
     )
 
     mock_video.assert_called_once_with(
@@ -221,7 +224,9 @@ def test_analyze_pipeline_basic_flow(tmp_path, monkeypatch, mock_pipeline):
     # Now you can check that Path.open was called with "w"
     m_open.assert_called_with("w")
     # Assertions
-    mock_load_data.assert_called_once_with(input_file, channel=channel)
+    mock_load_data.assert_called_once_with(
+        input_file, channel=channel, square_pixels=False
+    )
     mock_warn.assert_called_once_with("stack")
     mock_parse_analysis_string.assert_called_once_with(analysis_str)
     mock_pipeline.add.assert_called_with("step1", param=1)
@@ -282,7 +287,9 @@ def test_analyze_pipeline_prefers_file_over_str(tmp_path, monkeypatch, mock_pipe
     mock_parse_str.assert_not_called()
     mock_pipeline.add.assert_called_with("stepfile")
     mock_export.assert_called()
-    mock_load_data.assert_called_once_with(input_file, channel=channel)
+    mock_load_data.assert_called_once_with(
+        input_file, channel=channel, square_pixels=False
+    )
 
 
 def test_analyze_pipeline_creates_output_folder(monkeypatch, tmp_path, mock_pipeline):
@@ -323,7 +330,9 @@ def test_analyze_pipeline_creates_output_folder(monkeypatch, tmp_path, mock_pipe
     )
 
     assert Path(output_folder).exists()
-    mock_load_data.assert_called_once_with(input_file, channel=channel)
+    mock_load_data.assert_called_once_with(
+        input_file, channel=channel, square_pixels=False
+    )
 
 
 def test_analyze_default_output_does_not_overwrite_input(
@@ -622,7 +631,9 @@ def setup_wizard_env(monkeypatch):
     # Always treat file as existing and load dummy stack
     monkeypatch.setattr(Path, "exists", lambda self: True)
     fake = SimpleNamespace(n_frames=3, image_shape=(4, 4))
-    monkeypatch.setattr(AFMImageStack, "load_data", lambda p, channel: fake)
+    monkeypatch.setattr(
+        AFMImageStack, "load_data", lambda p, channel, square_pixels=False: fake
+    )
 
 
 @patch("builtins.input", side_effect=EOFError)
@@ -1244,6 +1255,7 @@ def test_handle_play_accepts_path_object():
     args = Namespace(
         input_file=input_path,
         channel="height",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         output_folder=None,
@@ -1271,6 +1283,7 @@ def test_handle_play_invalid_path_with_cli_flags(caplog):
     args = Namespace(
         input_file=bad_path,
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         output_folder=None,
@@ -1300,6 +1313,7 @@ def make_args(**kwargs) -> argparse.Namespace:
         "output_name": None,
         "scale_bar_nm": 100,
         "cmap": "afm_brown",
+        "square_pixels": False,
     }
     defaults.update(kwargs)
     return argparse.Namespace(**defaults)
@@ -1317,6 +1331,7 @@ def test_handle_processing_wizard_success(mock_wizard):
         output_name=None,
         scale_bar_nm=100,
         cmap="afm_brown",
+        square_pixels=False,
     )
 
 
@@ -1508,7 +1523,7 @@ def test_handle_add_and_handle_run_processing(monkeypatch, tmp_path):
     monkeypatch.setattr(
         actions.AFMImageStack,
         "load_data",
-        staticmethod(lambda p, channel=None: DummyStack()),
+        staticmethod(lambda p, channel=None, square_pixels=False: DummyStack()),
     )
 
     # 2) patch ask_for_processing_params to return deterministic kwargs
@@ -1518,7 +1533,9 @@ def test_handle_add_and_handle_run_processing(monkeypatch, tmp_path):
 
     # 3) patch process_stack to return DummyStack when run
     monkeypatch.setattr(
-        actions, "process_stack", lambda p, channel, steps: DummyStack()
+        actions,
+        "process_stack",
+        lambda p, channel, steps, square_pixels=False: DummyStack(),
     )
 
     # Create a tiny fake AFM file path
@@ -1554,7 +1571,7 @@ def test_handle_aadd_and_handle_arun_analysis(monkeypatch, tmp_path):
     monkeypatch.setattr(
         actions.AFMImageStack,
         "load_data",
-        staticmethod(lambda p, channel=None: DummyStack()),
+        staticmethod(lambda p, channel=None, square_pixels=False: DummyStack()),
     )
 
     # patch parse_analysis_string to return a known analysis spec
@@ -1724,6 +1741,7 @@ def test_handle_analyze_success(monkeypatch):
     args = SimpleNamespace(
         input_file="input.afm",
         channel="height",
+        square_pixels=False,
         analysis_steps="log_blob_detection:min_sigma=1.0",
         analysis_file=None,
         output_folder="/tmp",
@@ -1764,6 +1782,7 @@ def test_handle_analyze_exception(monkeypatch, caplog):
     args = SimpleNamespace(
         input_file="input.afm",
         channel="height",
+        square_pixels=False,
         analysis_steps="log_blob_detection:min_sigma=1.0",
         analysis_file=None,
         output_folder="/tmp",
@@ -2780,6 +2799,7 @@ def test_handle_play_allows_double_dash_in_folder_name():
     args = Namespace(
         input_file="/data/run--2/sample.h5-jpk",
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         output_folder=None,

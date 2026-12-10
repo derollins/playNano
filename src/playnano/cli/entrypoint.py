@@ -121,6 +121,14 @@ def main() -> None:
         help="Channel to read (default=height_trace).",
     )
     play_parser.add_argument(
+        "--square-pixels",
+        action="store_true",
+        help=(
+            "Resample non-square pixels to square pixels when loading (linear "
+            "interpolation; recorded in the provenance)."
+        ),
+    )
+    play_parser.add_argument(
         "--output-folder",
         type=str,
         help="Folder to save any exported GIF (if user hits 'e').",
@@ -199,6 +207,14 @@ def main() -> None:
         help="Channel to read (default=height_trace).",
     )
     wizard_parser.add_argument(
+        "--square-pixels",
+        action="store_true",
+        help=(
+            "Resample non-square pixels to square pixels when loading (linear "
+            "interpolation; recorded in the provenance)."
+        ),
+    )
+    wizard_parser.add_argument(
         "--output-folder",
         type=str,
         help="Folder to write bundles/GIF from the wizard.",
@@ -231,6 +247,14 @@ def main() -> None:
         type=str,
         default="height_trace",
         help="Channel to read (default=height_trace).",
+    )
+    process_parser.add_argument(
+        "--square-pixels",
+        action="store_true",
+        help=(
+            "Resample non-square pixels to square pixels when loading (linear "
+            "interpolation; recorded in the provenance)."
+        ),
     )
     process_parser.add_argument(
         "--export",
@@ -333,6 +357,14 @@ def main() -> None:
         type=str,
         default="height_trace",
         help="Channel to read (default=height_trace).",
+    )
+    analyze_parser.add_argument(
+        "--square-pixels",
+        action="store_true",
+        help=(
+            "Resample non-square pixels to square pixels when loading (linear "
+            "interpolation; recorded in the provenance)."
+        ),
     )
     # inline string _or_ yaml file, mutually exclusive:
     analysis_group = analyze_parser.add_mutually_exclusive_group(required=True)

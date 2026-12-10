@@ -50,7 +50,8 @@ def handle_play(args: argparse.Namespace) -> None:
     args : argparse.Namespace
         Parsed options: ``input_file``, ``channel``, ``processing``,
         ``processing_file``, ``output_folder``, ``output_name``,
-        ``scale_bar_nm``, ``zmin``, ``zmax``, ``cmap`` and ``fps``.
+        ``scale_bar_nm``, ``zmin``, ``zmax``, ``cmap``, ``fps`` and
+        ``square_pixels``.
 
     Notes
     -----
@@ -101,6 +102,7 @@ def _play(args: argparse.Namespace) -> None:
         zmax=args.zmax,
         cmap=args.cmap,
         fps=args.fps,
+        square_pixels=args.square_pixels,
     )
 
 
@@ -116,8 +118,8 @@ def handle_process(args: argparse.Namespace) -> None:
         Parsed options: ``input_file``, ``channel``, ``processing``,
         ``processing_file``, ``export``, ``make_gif``, ``make_video``,
         ``make_sequence``, ``output_folder``, ``output_name``,
-        ``scale_bar_nm``, ``zmin``, ``zmax``, ``draw_ts``, ``cmap`` and
-        ``fps``.
+        ``scale_bar_nm``, ``zmin``, ``zmax``, ``draw_ts``, ``cmap``, ``fps``
+        and ``square_pixels``.
     """
     try:
         process_pipeline_mode(
@@ -137,6 +139,7 @@ def handle_process(args: argparse.Namespace) -> None:
             draw_ts=args.draw_ts,
             cmap=args.cmap,
             fps=args.fps,
+            square_pixels=args.square_pixels,
         )
     except Exception as e:
         _exit_with_error(e)
@@ -153,7 +156,7 @@ def handle_wizard(args: argparse.Namespace) -> None:
     ----------
     args : argparse.Namespace
         Parsed options: ``input_file``, ``channel``, ``output_folder``,
-        ``output_name``, ``scale_bar_nm`` and ``cmap``.
+        ``output_name``, ``scale_bar_nm``, ``cmap`` and ``square_pixels``.
     """
     try:
         Wizard(
@@ -163,6 +166,7 @@ def handle_wizard(args: argparse.Namespace) -> None:
             output_name=args.output_name,
             scale_bar_nm=args.scale_bar_nm,
             cmap=args.cmap,
+            square_pixels=args.square_pixels,
         ).run()
     except Exception as e:
         _exit_with_error(e)
@@ -178,7 +182,8 @@ def handle_analyze(args: argparse.Namespace) -> None:
     ----------
     args : argparse.Namespace
         Parsed options: ``input_file``, ``channel``, ``analysis_steps``,
-        ``analysis_file``, ``output_folder`` and ``output_name``.
+        ``analysis_file``, ``output_folder``, ``output_name`` and
+        ``square_pixels``.
     """
     try:
         analyze_pipeline_mode(
@@ -188,6 +193,7 @@ def handle_analyze(args: argparse.Namespace) -> None:
             analysis_file=args.analysis_file,
             output_folder=args.output_folder,
             output_name=args.output_name,
+            square_pixels=args.square_pixels,
         )
     except Exception as e:
         _exit_with_error(e)

@@ -97,6 +97,7 @@ def test_handle_analyze_exits_1_when_a_file_is_not_written(
     args = Namespace(
         input_file=str(SAMPLE_H5JPK),
         channel="height_trace",
+        square_pixels=False,
         analysis_steps="count_nonzero",
         analysis_file=None,
         output_folder=str(tmp_path),
@@ -132,6 +133,7 @@ def test_handler_errors_include_traceback_only_at_debug(
     args = Namespace(
         input_file="in.h5",
         channel="height_trace",
+        square_pixels=False,
         processing=None,
         processing_file=None,
         analysis_steps="count_nonzero",

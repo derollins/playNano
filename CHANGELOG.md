@@ -24,6 +24,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `provenance["processing"]["custom_steps"]`. A warning each run says the results depend on that code. The
   processing docs describe them under "Advanced", with a new "Write your own plugin" example for results others
   should reproduce (#153).
+- **Non-square pixels are detected, and can be resampled to square pixels.** Every reader now records each frame's
+  pixel size along the slow-scan (Y) axis as `frame_pixel_size_y_nm` (the slow-axis scan size divided by the number
+  of lines). playNano uses one pixel size, the X size, for both axes, so when the two differ by more than 1% (for
+  example a 1 µm square scanned with 512 × 256 pixels, as in the `.spm` test data) a warning names both: lengths,
+  areas and volumes along Y would be wrong. `load_afm_stack(..., square_pixels=True)`,
+  `AFMImageStack.load_data(..., square_pixels=True)` and `--square-pixels` on `play`, `process`, `analyze` and
+  `wizard` resample the axis with the larger pixel size to the smaller size by linear interpolation, and
+  `stack.acquisition["resampled_to_square_pixels"]` records the original shape, the method and, for each run of
+  frames with one pixel size, the original and new pixel sizes. Off
+  by default; files with square pixels are not changed. For `.spm` files the slow-axis length comes from
+  `Slow Axis Size`, or from `Scan Size` and `Aspect Ratio` (NanoScope can repeat the fast length as the second
+  `Scan Size` value when the aspect ratio is not 1:1; a bare-number aspect ratio is log2 of the ratio), so
+  "Capture Now" images are sized correctly. JPK grid lengths are read as magnitudes, so flipped axes give
+  positive sizes. Y sizes for non-square `.spm` files differ from AFMReader
+  and TopoStats, which use the X size for both axes (#155).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 

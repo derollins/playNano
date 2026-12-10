@@ -690,7 +690,10 @@ class AFMImageStack:
 
     @classmethod
     def load_data(
-        cls, path: str | Path, channel: str = "height_trace"
+        cls,
+        path: str | Path,
+        channel: str = "height_trace",
+        square_pixels: bool = False,
     ) -> AFMImageStack:
         """
         Load a stack from an AFM file, a folder of frames, or a saved playNano file.
@@ -705,6 +708,11 @@ class AFMImageStack:
         channel : str, optional
             Channel to read. Ignored for files saved by playNano, which keep their
             own channel. Default is ``"height_trace"``.
+        square_pixels : bool, optional
+            If True and the pixels are not square, resample the frames so they
+            are (linear interpolation, recorded in :attr:`acquisition`). If
+            False, a warning names the X and Y pixel sizes. See
+            :func:`playnano.io.loader.load_afm_stack`. Default is False.
 
         Returns
         -------
@@ -717,11 +725,12 @@ class AFMImageStack:
         FileNotFoundError
             If the path does not exist, or a folder holds no known file type.
         ValueError
-            If the file type is not supported.
+            If the file type is not supported, or ``square_pixels`` is True and
+            the frames cannot be resampled.
         """
         from playnano.io.loader import load_afm_stack
 
-        afm = load_afm_stack(path, channel)
+        afm = load_afm_stack(path, channel, square_pixels=square_pixels)
         afm.frame_metadata = normalise_timestamps(afm.frame_metadata)
         afm.provenance.setdefault("processing", {"steps": [], "keys_by_name": {}})
 
