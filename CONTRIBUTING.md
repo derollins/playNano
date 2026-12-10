@@ -39,7 +39,7 @@ git clone https://github.com/derollins/playNano.git
 cd playNano
 conda create -n playnano-dev python=3.11
 conda activate playnano-dev
-pip install -e ".[dev]"
+pip install -e ".[dev]"   # includes the GUI (PySide6) and the test tools
 ```
 
 This installs playNano in editable mode along with all development dependencies including testing and pre-commit tools.

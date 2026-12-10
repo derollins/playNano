@@ -131,6 +131,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The GUI is now optional: install it with `python -m pip install "playnano[gui]"`.** PySide6, the GUI's toolkit and
+  by far the largest dependency, moved from the required dependencies to a `gui` extra, so `pip install playnano`
+  installs everything except `playnano play`: scripts, the `process`, `analyze` and `wizard` commands, clusters, CI
+  jobs and packages that depend on playNano no longer need Qt. `playnano play` without the GUI exits with the command
+  that installs it, before loading the file. The CLI no longer imports the GUI at start-up. New extras: `gui`, `test`
+  (the test suite without the GUI) and `all` (`gui` and `notebooks`); `dev` and `docs` include `gui`. **If you use the
+  GUI, reinstall with `python -m pip install "playnano[gui]"`** after upgrading. CI runs the tests once without
+  PySide6 (#ISSUE).
+
 - **New citation title: "playNano: Reproducible Processing and Analysis of High-Speed AFM Videos"** (was
   "playNano: AFM Video Reader and Analysis Toolkit"), in `CITATION.cff` and the README. Zenodo takes it from
   `CITATION.cff` from this release on; earlier versions keep the old title. The `CITATION.cff` abstract and

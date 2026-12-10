@@ -20,6 +20,7 @@ dependencies:
   - pip:
       - afmreader>=0.0.7,<0.0.9
       - python-dateutil>=2.8
-      # Qt from pip, not conda-forge: playNano depends on PySide6-Essentials,
-      # which conda-forge's pyside6 does not satisfy (see docs/installation.rst).
+      # The gui extra (playnano[gui]), so conda users get the GUI. Qt from pip, not conda-forge: the gui extra
+      # needs PySide6-Essentials, which conda-forge's pyside6 does not satisfy
+      # (see docs/installation.rst).
       - PySide6-Essentials>=6.5

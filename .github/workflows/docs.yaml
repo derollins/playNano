@@ -43,9 +43,9 @@ jobs:
         with:
           python-version: "3.11"
 
-      # PySide6 needs these system libraries to import. Without them autodoc
-      # cannot import playnano.gui or playnano.cli (which imports the GUI), and
-      # their API pages are published empty. Same list as test.yaml.
+      # PySide6 (in the docs extra, through playnano[gui]) needs these system
+      # libraries to import. Without them autodoc cannot import playnano.gui and
+      # its API pages are published empty. Same list as test.yaml.
       - name: Install Qt system libraries
         run: |
           sudo apt-get update

@@ -258,7 +258,7 @@ Other utility commands
 Play (GUI) mode
 ---------------
 
-Open the PySide6 GUI viewer:
+Open the PySide6 GUI viewer (needs the ``gui`` extra: ``python -m pip install "playnano[gui]"``):
 
 .. code-block:: bash
 

@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+from importlib.util import find_spec
 
 from playnano import __version__
 from playnano.cli.actions import print_env_info
@@ -63,6 +64,21 @@ def make_fps_type(fallback: float):
     return fps_type
 
 
+#: The install command for the GUI, shown in ``--help`` when it is missing.
+GUI_INSTALL_COMMAND = 'python -m pip install "playnano[gui]"'
+
+
+def gui_installed() -> bool:
+    """
+    Return True if PySide6, the GUI's optional dependency, is installed.
+
+    Only looks the package up (it does not import Qt), so ``--help`` stays
+    fast. A broken Qt install still counts as installed; ``playnano play``
+    then reports the real error.
+    """
+    return find_spec("PySide6") is not None
+
+
 def main() -> None:
     """
     Run the ``playnano`` command.
@@ -85,8 +101,18 @@ def main() -> None:
     the error and exit with 1); 2 for a usage error, including no
     subcommand, or an unexpected error.
     """
+    # The help text says how to add the GUI only when it is not installed.
+    has_gui = gui_installed()
     parser = argparse.ArgumentParser(
-        description="playNano: Load, filter, export, or play HS-AFM image stacks."
+        description="playNano: Load, filter, export, or play HS-AFM image stacks.",
+        epilog=(
+            None
+            if has_gui
+            else (
+                "The GUI (playnano play) is not installed. Add it with: "
+                f"{GUI_INSTALL_COMMAND}. process, analyze and wizard work without it."
+            )
+        ),
     )
     parser.add_argument(
         "--log-level",
@@ -109,7 +135,20 @@ def main() -> None:
 
     # 1) 'play' subcommand
     play_parser = subparsers.add_parser(
-        "play", help="Interactive play mode (GUI window)."
+        "play",
+        help=(
+            "Interactive play mode (GUI window)."
+            if has_gui
+            else (
+                "Interactive play mode (GUI window; not installed: "
+                f"{GUI_INSTALL_COMMAND})."
+            )
+        ),
+        epilog=(
+            None
+            if has_gui
+            else f"The GUI is not installed. Add it with: {GUI_INSTALL_COMMAND}"
+        ),
     )
     play_parser.add_argument(
         "input_file", type=str, help="Path to AFM input file or folder."

@@ -36,7 +36,6 @@ from playnano.cli.utils import (
     parse_processing_string,
 )
 from playnano.errors import LoadError, ProcessingError, StepParameterError
-from playnano.gui.main import gui_entry
 from playnano.io.export_data import export_bundles
 from playnano.io.gif_export import export_gif
 from playnano.io.image_sequence_export import export_image_sequence
@@ -483,6 +482,45 @@ def _zlimit_or_auto(name: str, value):
         return "auto"
 
 
+#: Shown when ``playnano play`` is used without the GUI installed.
+GUI_NOT_INSTALLED_MESSAGE = (
+    "The playNano GUI needs PySide6, which is not installed.\n"
+    'Install it with:  python -m pip install "playnano[gui]"\n'
+    "(conda users: activate your environment first, then run the same command. "
+    "Do not install conda's pyside6 into the same environment.)"
+)
+
+
+def require_gui() -> None:
+    """
+    Check that the GUI can be imported, before any data is loaded.
+
+    PySide6 is an optional dependency (the ``gui`` extra), so processing,
+    analysis and export work without it; only the GUI needs it.
+
+    Raises
+    ------
+    ImportError
+        If PySide6 is not installed, with the command that installs it.
+    """
+    try:
+        import PySide6  # noqa: F401
+    except ImportError as error:
+        raise ImportError(GUI_NOT_INSTALLED_MESSAGE) from error
+
+
+def gui_entry(*args: Any, **kwargs: Any) -> None:
+    """
+    Open the GUI window; see :func:`playnano.gui.main.gui_entry`.
+
+    The GUI is imported here, not when this module is imported, so the
+    ``process``, ``analyze`` and ``wizard`` commands work without PySide6.
+    """
+    from playnano.gui.main import gui_entry as open_gui_window
+
+    open_gui_window(*args, **kwargs)
+
+
 def play_pipeline_mode(
     input_file: str,
     channel: str,
@@ -539,9 +577,13 @@ def play_pipeline_mode(
 
     Raises
     ------
+    ImportError
+        If the GUI is not installed (``python -m pip install "playnano[gui]"``). Checked
+        before the file is loaded.
     LoadError
         If the file cannot be loaded.
     """
+    require_gui()
     try:
         afm_stack = AFMImageStack.load_data(
             input_file, channel=channel, square_pixels=square_pixels
