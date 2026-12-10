@@ -326,6 +326,99 @@ class AFMImageStack:
             "analysis": {"frame_times": None, "steps": [], "results_by_name": {}},
         }
         self.state_backups: dict[str, Any] = {}
+        self._warn_if_pixel_size_changes()
+
+    def _find_pixel_size_runs(self) -> list[dict[str, Any]]:
+        """
+        Group consecutive frames with the same pixel size.
+
+        Frames are grouped on both the X size (:meth:`scaling_for_frame`) and the
+        Y size (``frame_pixel_size_y_nm``, or the X size if unknown), with a
+        relative tolerance of 1e-6.
+
+        Returns
+        -------
+        list of dict
+            ``{"frames": [first, last], "pixel_size_nm": x}`` for each group,
+            with ``"pixel_size_y_nm": y`` added when Y differs from X.
+        """
+        runs: list[dict[str, Any]] = []
+        for frame_index in range(self.data.shape[0]):
+            pixel_size_x = self.scaling_for_frame(frame_index)
+            if pixel_size_x is None:
+                pixel_size_x = self.pixel_size_nm
+            pixel_size_y = self.frame_metadata[frame_index].get("frame_pixel_size_y_nm")
+            if pixel_size_y is None:
+                pixel_size_y = pixel_size_x
+            if runs:
+                previous = runs[-1]
+                previous_y = previous.get("pixel_size_y_nm", previous["pixel_size_nm"])
+                if np.isclose(
+                    pixel_size_x, previous["pixel_size_nm"], rtol=1e-6, atol=0.0
+                ) and np.isclose(pixel_size_y, previous_y, rtol=1e-6, atol=0.0):
+                    previous["frames"][1] = frame_index
+                    continue
+            run: dict[str, Any] = {
+                "frames": [frame_index, frame_index],
+                "pixel_size_nm": pixel_size_x,
+            }
+            if not np.isclose(pixel_size_y, pixel_size_x, rtol=1e-6, atol=0.0):
+                run["pixel_size_y_nm"] = pixel_size_y
+            runs.append(run)
+        return runs
+
+    def _warn_if_pixel_size_changes(self) -> None:
+        """
+        Warn if the pixel size changes between frames.
+
+        Processing and analysis work in pixels, so frames recorded at different
+        pixel sizes (for example a recording zoomed in partway through) cannot be
+        aligned or tracked together. Uses :meth:`_find_pixel_size_runs` and, if
+        there is more than one group, logs one warning naming them. Nothing is
+        stored: each frame's pixel size is already in its frame metadata.
+        """
+        runs = self._find_pixel_size_runs()
+        if len(runs) < 2:
+            return
+
+        def describe(run: dict[str, Any]) -> str:
+            first, last = run["frames"]
+            frames = (
+                f"frame {first}" if first == last else f"frames {first}\u2013{last}"
+            )
+            size = f"{run['pixel_size_nm']:.4g} nm"
+            if "pixel_size_y_nm" in run:
+                size = (
+                    f"{run['pixel_size_nm']:.4g} \u00d7 "
+                    f"{run['pixel_size_y_nm']:.4g} nm"
+                )
+            return f"{frames}: {size}"
+
+        # Suggest keeping the longest run of one pixel size (the first, if tied),
+        # as a processing step that can be pasted into --processing as it is.
+        longest_run = max(runs, key=lambda run: run["frames"][1] - run["frames"][0])
+        keep_first, keep_last = longest_run["frames"]
+        longest_run_frames = (
+            f"frame {keep_first}"
+            if keep_first == keep_last
+            else f"frames {keep_first}\u2013{keep_last}"
+        )
+        logger.warning(
+            "%s: the pixel size changes during the recording (%s). The stack's "
+            "pixel_size_nm is the first frame's; each frame's own size is in its "
+            "frame metadata. Before aligning frames or tracking particles, keep "
+            "only frames with one pixel size. To keep the longest run (%s), add "
+            'this processing step: "select_frame_range:start=%d,end=%d", which '
+            "is recorded in the provenance. In Python, stack[%d:%d] also works but "
+            "gives a new stack with no provenance.",
+            self.file_path.name,
+            ", ".join(describe(run) for run in runs),
+            longest_run_frames,
+            keep_first,
+            keep_last + 1,
+            keep_first,
+            keep_last + 1,
+        )
 
     def _resolve_step(self, step: str) -> tuple[str, callable]:
         """

@@ -75,9 +75,9 @@ and export modules can read from ``stack.frame_metadata[i]["timestamp"]``,
 format.
 
 playNano warns when a file is loaded if its pixels are not square (different
-pixel sizes along X and Y). They can be resampled to square pixels with
-``square_pixels=True`` (``--square-pixels`` on the command line). See
-:doc:`pixel-sizes`.
+pixel sizes along X and Y) or if the pixel size changes during the recording.
+Non-square pixels can be resampled to square ones with ``square_pixels=True``
+(``--square-pixels`` on the command line). See :doc:`pixel-sizes`.
 
 .. _citing-playnano:
 

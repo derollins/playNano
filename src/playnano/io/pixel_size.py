@@ -31,6 +31,9 @@ Related code elsewhere:
 
 - each reader in :mod:`playnano.io.formats` works out the Y size and passes it
   to :func:`playnano.utils.io_utils.build_frame_metadata`;
+- :class:`~playnano.afm_stack.AFMImageStack` warns when the pixel size changes
+  during a recording (a separate check, run when a stack is made), and keeps
+  ``pixel_size_nm`` equal to the first frame's size after frames are removed;
 - :mod:`playnano.io.export_data` writes the stack's pixel size to OME-TIFF,
   NPZ and HDF5 files.
 """

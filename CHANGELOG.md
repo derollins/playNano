@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Capture Now" images are sized correctly. JPK grid lengths are read as magnitudes, so flipped axes give
   positive sizes. Y sizes for non-square `.spm` files differ from AFMReader
   and TopoStats, which use the X size for both axes (#155).
+- **A warning when the pixel size changes during a recording.** If frames have different pixel sizes (for example
+  an ARIS recording zoomed in partway through), a warning names the runs of frames ("frames 0–9: 7.812 nm,
+  frames 10–38: 1.172 nm") and gives the processing step that keeps the longest run, ready to paste
+  (`"select_frame_range:start=10,end=39"`), which is recorded in the provenance (a Python slice such as
+  `stack[10:39]` also works but gives a new stack with no provenance). A change in the Y size
+  alone also counts (#155).
 - **`select_frame_range` stack edit**: keeps the frames from `start` up to, but not including, `end`; the partner of
   `drop_frame_range` (#155).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
@@ -64,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and its title differed from `CITATION.cff`. It now gives the DOI, the same title as `CITATION.cff`, a `@software`
   BibTeX entry, and explains how to cite the version used. The docs have the same citation, in a new
   "Citing playNano" section of the introduction, linked from the home page.
+- **`particle_region_media_export` draws each frame's scale bar from that frame's pixel size** (version 0.1.1). It
+  used the stack's pixel size (the first frame's) for every frame, so the scale bar was wrong after a change of
+  scan size during the recording (#155).
 - **Running a pipeline again no longer processes the processed data (changes results).** A second `run()`, a
   second press of Apply Filters (F) in the GUI, or processing a saved NPZ or HDF5 bundle again applied the steps
   to the result of the first run, while provenance described one run; frames were dropped twice. Every run now

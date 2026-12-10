@@ -486,6 +486,26 @@ def test_show_frame_fallback_pixel_size(qtbot):
     wnd.deleteLater()
 
 
+def test_show_frame_uses_each_frames_pixel_size(qtbot):
+    """The scale bar of each frame uses that frame's pixel size."""
+    stack = AFMImageStack(
+        np.random.rand(4, 10, 10),
+        pixel_size_nm=8.0,
+        channel="height_trace",
+        file_path="zoom.aris",
+        frame_metadata=[{"frame_pixel_size_nm": size} for size in (8.0, 8.0, 2.0, 2.0)],
+    )
+    wnd = MainWindow(stack)
+    qtbot.addWidget(wnd)
+    with patch.object(wnd.viewer, "set_annotations") as set_annotations:
+        wnd.show_frame(1)
+        wnd.show_frame(3)
+    sizes = [call.kwargs["pixel_size_nm"] for call in set_annotations.call_args_list]
+    assert sizes == [8.0, 2.0]
+    wnd.close()
+    wnd.deleteLater()
+
+
 def test_colormap_normalize_flat_range(qtbot):
     """Test _colormap_and_normalize when zmin == zmax returns zeros for 'afmhot'."""
     mock_stack = MagicMock(width=256, height=256, data=np.ones((1, 5, 5)))

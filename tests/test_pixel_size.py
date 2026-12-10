@@ -11,7 +11,9 @@ import pytest
 import tifffile
 
 from playnano.afm_stack import AFMImageStack
+from playnano.analysis.modules.particle_region_media_export import _track_pixel_sizes
 from playnano.cli.entrypoint import main
+from playnano.cli.utils import parse_processing_string
 from playnano.io.data_loaders import (
     load_h5_bundle,
     load_npz_bundle,
@@ -605,7 +607,70 @@ def _stack_with_sizes(pixel_sizes):
     )
 
 
+def test_pixel_size_change_warns_and_finds_runs(caplog):
+    """A pixel size change is warned about, with runs and the step to keep one."""
+    with caplog.at_level(logging.WARNING):
+        stack = _stack_with_sizes([7.8125] * 3 + [1.171875] * 2)
+    assert "pixel_size_runs" not in stack.acquisition
+    assert stack._find_pixel_size_runs() == [
+        {"frames": [0, 2], "pixel_size_nm": 7.8125},
+        {"frames": [3, 4], "pixel_size_nm": 1.171875},
+    ]
+    (warning,) = _warnings(caplog, "pixel size changes")
+    assert "frames 0–2: 7.812 nm, frames 3–4: 1.172 nm" in warning
+    assert '"select_frame_range:start=0,end=3"' in warning
+    assert "longest run (frames 0\u20132)" in warning and "stack[0:3]" in warning
+    assert "recorded in the provenance" in warning
+
+
+def test_one_pixel_size_does_not_warn(caplog):
+    """Frames whose sizes differ only by rounding are one run: no warning."""
+    with caplog.at_level(logging.WARNING):
+        stack = _stack_with_sizes([2.0, 2.0, 2.0 * (1 + 1e-9)])
+    assert len(stack._find_pixel_size_runs()) == 1
+    assert not _warnings(caplog, "pixel size changes")
+
+
+def test_slice_of_one_run_does_not_warn(caplog):
+    """Slicing out frames of one pixel size gives no warning."""
+    stack = _stack_with_sizes([5.0, 5.0, 1.0, 1.0])
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        part = stack[2:]
+    assert len(part._find_pixel_size_runs()) == 1
+    assert not _warnings(caplog, "pixel size changes")
+
+
+def test_single_frame_runs_are_named_as_frames(caplog):
+    """A run of one frame is named 'frame N', not 'frames N–N'."""
+    with caplog.at_level(logging.WARNING):
+        _stack_with_sizes([1.0, 2.0, 2.0])
+    (warning,) = _warnings(caplog, "pixel size changes")
+    assert "frame 0: 1 nm, frames 1–2: 2 nm" in warning
+
+
 # --- Media export scale bar -------------------------------------------------
+
+
+def test_media_export_uses_each_frames_pixel_size():
+    """Particle media export uses each frame's own pixel size."""
+    stack = _stack_with_sizes([5.0, 5.0, 1.0, 1.0])
+    track = {"frames": [1, 2, 3]}
+    assert _track_pixel_sizes(stack, track, 3, default_nm=5.0) == [5.0, 1.0, 1.0]
+
+
+def test_media_export_falls_back_to_the_stack_pixel_size():
+    """Media export uses the default size when the track's frames are unusable."""
+    stack = _stack_with_sizes([5.0, 1.0])
+    assert _track_pixel_sizes(stack, {}, 2, default_nm=5.0) == [5.0, 5.0]
+    assert _track_pixel_sizes(stack, {"frames": [0]}, 2, default_nm=5.0) == [
+        5.0,
+        5.0,
+    ]
+    assert _track_pixel_sizes(stack, {"frames": [0, 9]}, 2, default_nm=5.0) == [
+        5.0,
+        5.0,
+    ]
 
 
 def test_non_square_bundle_saved_without_resampling_warns_again(
@@ -647,8 +712,88 @@ def test_unknown_x_size_falls_back_to_the_stack_size(caplog):
     assert _warnings(caplog, "pixels are not square")
 
 
+def test_pixel_size_change_in_y_only_is_a_new_run(caplog):
+    """A change in the Y size alone starts a new run."""
+    with caplog.at_level(logging.WARNING):
+        stack = AFMImageStack(
+            np.zeros((4, 4, 4)),
+            2.0,
+            "height_trace",
+            "lines.spm",
+            frame_metadata=[
+                {"frame_pixel_size_nm": 2.0, "frame_pixel_size_y_nm": size}
+                for size in (2.0, 2.0, 4.0, 4.0)
+            ],
+        )
+    assert stack._find_pixel_size_runs() == [
+        {"frames": [0, 1], "pixel_size_nm": 2.0},
+        {"frames": [2, 3], "pixel_size_nm": 2.0, "pixel_size_y_nm": 4.0},
+    ]
+    (warning,) = _warnings(caplog, "pixel size changes")
+    assert "frames 2\u20133: 2 \u00d7 4 nm" in warning
+
+
+def test_resampling_keeps_runs_in_step_without_a_second_warning(caplog):
+    """The runs come from the frame metadata, so they follow the resampled sizes."""
+    stack = AFMImageStack(
+        np.zeros((2, 4, 4)),
+        2.0,
+        "height_trace",
+        "zoom.aris",
+        frame_metadata=[
+            {"frame_pixel_size_nm": 2.0, "frame_pixel_size_y_nm": 1.0},
+            {"frame_pixel_size_nm": 4.0, "frame_pixel_size_y_nm": 2.0},
+        ],
+    )
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        resample_to_square_pixels(stack)
+    assert stack.data.shape == (2, 4, 8)
+    assert stack._find_pixel_size_runs() == [
+        {"frames": [0, 0], "pixel_size_nm": 1.0},
+        {"frames": [1, 1], "pixel_size_nm": 2.0},
+    ]
+    assert not _warnings(caplog, "pixel size changes")
+
+
 # --- The warning's step, pixel_size_nm after frame edits, and one
 #  resampling record per run of pixel size -----------------------
+
+
+def _run_steps(stack, processing_string):
+    """Run a --processing string on a stack, as the CLI does."""
+    pipeline = ProcessingPipeline(stack)
+    for step_name, parameters in parse_processing_string(processing_string):
+        pipeline.add_filter(step_name, **parameters)
+    pipeline.run()
+    return stack
+
+
+def test_pixel_size_warning_step_keeps_the_longest_run(caplog):
+    """The step in the warning, pasted as it is, leaves frames of one pixel size."""
+    with caplog.at_level(logging.WARNING):
+        stack = _stack_with_sizes([7.8125] * 2 + [3.125] * 2 + [1.171875] * 4 + [2.0])
+    (warning,) = _warnings(caplog, "pixel size changes")
+    assert "longest run (frames 4\u20137)" in warning
+    assert "stack[4:8]" in warning
+    processing_string = warning.split('processing step: "')[1].split('"')[0]
+    assert processing_string == "select_frame_range:start=4,end=8"
+
+    _run_steps(stack, processing_string)
+    assert stack.data.shape[0] == 4
+    assert {metadata["frame_pixel_size_nm"] for metadata in stack.frame_metadata} == {
+        1.171875
+    }
+    assert stack.pixel_size_nm == pytest.approx(1.171875)
+
+
+def test_pixel_size_warning_names_a_single_frame_run(caplog):
+    """The warning names a longest run of one frame and gives its step."""
+    with caplog.at_level(logging.WARNING):
+        _stack_with_sizes([7.8125, 1.171875])
+    (warning,) = _warnings(caplog, "pixel size changes")
+    assert "longest run (frame 0)" in warning
+    assert '"select_frame_range:start=0,end=1"' in warning
 
 
 def test_slice_takes_its_first_frames_pixel_size():

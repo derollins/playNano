@@ -3741,7 +3741,7 @@ def test_export_module_name(parexmod):
 
 def test_export_module_version(parexmod):
     """Module version string is present and non-empty."""
-    assert parexmod.version == "0.1.0"
+    assert parexmod.version == "0.1.1"
 
 
 def test_export_module_requires(parexmod):

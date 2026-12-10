@@ -4,8 +4,12 @@ Pixel sizes
 ===========
 
 playNano uses one pixel size per frame, ``frame_pixel_size_nm`` (the size along
-the fast-scan X axis), for both axes, so it warns when a file is loaded if
-the X and Y pixel sizes differ (non-square pixels).
+the fast-scan X axis), for both axes. Two cases need care, and playNano warns
+about both when a file is loaded:
+
+- **Non-square pixels**: the X and Y pixel sizes differ.
+- **The pixel size changes during a recording**: frames have different pixel
+  sizes.
 
 Each frame's Y size is kept in its ``frame_pixel_size_y_nm`` (see "Loading and
 Metadata" in :doc:`introduction`).
@@ -67,6 +71,41 @@ lines set, or else the stored image's slow length (``Scan Size`` divided by its
 number of lines, so images captured with "Capture Now" are sized correctly.
 Other software that uses only the X pixel size (for example AFMReader and
 TopoStats) reports a different Y size for files whose pixels are not square.
+
+Pixel size changing during a recording
+--------------------------------------
+
+A recording can change scan size partway through, so frames have different
+pixel sizes. Each frame's own size is in its ``frame_pixel_size_nm``; the
+stack's ``pixel_size_nm`` is the first frame's, and scale bars in the viewer and
+exports use each frame's own size.
+
+Processing and analysis work in pixels, though, so frames at different pixel
+sizes cannot be aligned or tracked together. A warning names the runs of frames
+with one pixel size; before aligning frames or tracking particles, keep only
+frames with one pixel size. The warning gives the step that keeps the longest
+run, ready to paste into ``--processing``. For example, for a recording whose
+frames 34-386 share one pixel size:
+
+.. code-block:: bash
+
+   playnano process zoom.aris --processing "select_frame_range:start=34,end=387; align_frames"
+
+or in a processing file:
+
+.. code-block:: yaml
+
+   filters:
+     - name: select_frame_range
+       start: 34
+       end: 387
+     - name: align_frames
+
+The step is recorded in the stack's provenance, and a later run starts again
+from all the raw frames. In Python, ``stack[34:387]`` also keeps those frames,
+but it gives a new stack with no provenance, so the selection is not recorded;
+prefer the step. Either way, the stack's ``pixel_size_nm`` becomes its new
+first frame's.
 
 Saving
 ------
