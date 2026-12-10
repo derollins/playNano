@@ -59,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`playnano.utils.versioning` is now `playnano.utils.decorators`.** The module holds the decorators for
   processing step functions: `versioned_filter`, and the new `uses_frame_metadata` and `takes_frame_metadata`.
   `from playnano.utils.versioning import versioned_filter` still works, with a `DeprecationWarning`, and will be
-  removed in a future release- removal is Issue #157.
+  removed in a future release (#157).
 
 ### Removed
 
@@ -81,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   built-in filter to be passed each frame's metadata, which the pipeline does (as a copy) for any filter, plugin or
   custom step with a `frame_metadata` parameter; the new `uses_frame_metadata` decorator declares the keys a filter
   reads, and the pipeline warns when frames lack them. OME-TIFF files do not keep `no_data_value`, so on a stack
-  reloaded from one the step changes nothing and logs a warning (#ISSUE).
+  reloaded from one the step changes nothing and logs a warning (#158).
 - **`pixel_size_nm` follows the first frame after frames are removed.** `stack[a:b]` and the stack edits
   (`drop_frames`, `drop_frame_range`, `select_frames`, `select_frame_range`, `drop_final_frames`) kept the
   original first frame's pixel size, so after removing frames of another size the stack-level value was wrong and
