@@ -1880,7 +1880,10 @@ def test_ome_tif_export_and_reload_synthetic(tmp_path):
     loaded = load_afm_stack(out_path.with_suffix(".tif"), channel="height_trace")
     assert loaded.data.shape == (3, 8, 8)
     assert loaded.pixel_size_nm == 2.0
-    assert loaded.frame_metadata == meta
+    # A stack without Y sizes is saved with the X size for Y, so it reads back.
+    assert loaded.frame_metadata == [
+        {**frame, "frame_pixel_size_y_nm": 2.0} for frame in meta
+    ]
     prov = loaded.provenance
     print(prov)
     assert prov["processing"]["steps"] == ["dummy_filter"]

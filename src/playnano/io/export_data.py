@@ -91,7 +91,10 @@ def save_ome_tiff_stack(
     Save a stack as an OME-TIFF file.
 
     The data is written as float32 with axes (T, C, Z, Y, X) and one channel and
-    Z plane. The OME metadata records the pixel size (in µm), each frame's time
+    Z plane. The OME metadata records the pixel sizes along X and Y (in µm,
+    ``PhysicalSizeX`` and ``PhysicalSizeY``, also written as the TIFF X and Y
+    resolutions; Y is each frame's ``frame_pixel_size_y_nm``, or the X size
+    where that is unknown), each frame's time
     (``DeltaT``, in s), the interval between the first two frames
     (``TimeIncrement``) and the channel name. Two private TIFF tags hold JSON:
 
@@ -114,7 +117,8 @@ def save_ome_tiff_stack(
     Raises
     ------
     ValueError
-        If the frames do not all have the same pixel size.
+        If the frames do not all have the same X pixel size, or the same Y pixel
+        size: an OME-TIFF file holds one size for each axis.
 
     See Also
     --------
@@ -165,12 +169,25 @@ def save_ome_tiff_stack(
             f"pixel_size_nm is not consistent across frames "
             f"(min={min(pixel_sizes):.4f}, max={max(pixel_sizes):.4f} nm)."
         )
+    # The Y size is each frame's own, or its X size if unknown (as in
+    # playnano.io.pixel_size.frame_pixel_sizes). Without this, a stack with
+    # non-square pixels would be labelled as square.
+    pixel_sizes_y = [
+        md.get("frame_pixel_size_y_nm") or pixel_size_x
+        for md, pixel_size_x in zip(meta_src, pixel_sizes, strict=True)
+    ]
+    pixel_size_y_nm = float(pixel_sizes_y[0]) if pixel_sizes_y else stack_pixel_size_nm
+    if not np.allclose(pixel_size_y_nm, pixel_sizes_y):
+        raise ValueError(
+            f"The Y pixel size is not consistent across frames "
+            f"(min={min(pixel_sizes_y):.4f}, max={max(pixel_sizes_y):.4f} nm)."
+        )
 
     ome_metadata = {
         "axes": "TCZYX",
         "PhysicalSizeX": stack_pixel_size_nm * 1e-3,
         "PhysicalSizeXUnit": "µm",
-        "PhysicalSizeY": stack_pixel_size_nm * 1e-3,
+        "PhysicalSizeY": pixel_size_y_nm * 1e-3,
         "PhysicalSizeYUnit": "µm",
         "TimeIncrement": (
             (timestamps[1] - timestamps[0]) if len(timestamps) > 1 else 0.0
@@ -185,7 +202,9 @@ def save_ome_tiff_stack(
         (65001, 7, len(processed_json), processed_json, True),
     ]
 
-    dpi = 25_400_000.0 / stack_pixel_size_nm
+    # TIFF resolution is pixels per inch: 1 inch = 25,400,000 nm.
+    dpi_x = 25_400_000.0 / stack_pixel_size_nm
+    dpi_y = 25_400_000.0 / pixel_size_y_nm
 
     tifffile.imwrite(
         str(path),
@@ -193,7 +212,7 @@ def save_ome_tiff_stack(
         photometric="minisblack",
         metadata=ome_metadata,
         ome=True,
-        resolution=(dpi, dpi),
+        resolution=(dpi_x, dpi_y),
         resolutionunit="INCH",
         extratags=extratags,
     )

@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Slow Axis Size`, or from `Scan Size` and `Aspect Ratio` (NanoScope can repeat the fast length as the second
   `Scan Size` value when the aspect ratio is not 1:1; a bare-number aspect ratio is log2 of the ratio), so
   "Capture Now" images are sized correctly. JPK grid lengths are read as magnitudes, so flipped axes give
-  positive sizes. Y sizes for non-square `.spm` files differ from AFMReader
+  positive sizes. OME-TIFF export writes the Y size as `PhysicalSizeY` and the TIFF Y resolution (it wrote the X
+  size for both), and loading an OME-TIFF reads it back. Y sizes for non-square `.spm` files differ from AFMReader
   and TopoStats, which use the X size for both axes (#155).
 - **A warning when the pixel size changes during a recording.** If frames have different pixel sizes (for example
   an ARIS recording zoomed in partway through), a warning names the runs of frames ("frames 0–9: 7.812 nm,

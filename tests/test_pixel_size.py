@@ -36,6 +36,7 @@ from playnano.io.pixel_size import (
     frame_pixel_sizes,
     resample_to_square_pixels,
 )
+from playnano.processing.core import process_stack
 from playnano.processing.pipeline import ProcessingPipeline
 
 
@@ -883,3 +884,104 @@ def test_resampling_record_has_one_entry_per_run_of_pixel_size():
     assert record["runs"][0]["target_pixel_size_nm"] == 2.0
     assert record["runs"][1]["original_pixel_size_nm"] == {"x": 1.0, "y": 2.0}
     assert record["runs"][1]["pixel_size_nm"] == pytest.approx({"x": 1.0, "y": 1.0})
+
+
+# --- OME-TIFF keeps the Y pixel size ----------------------------------------
+
+
+def _non_square_stack():
+    """Return a 1 µm square scanned with 512 samples per line and 256 lines."""
+    return AFMImageStack(
+        np.zeros((2, 256, 512)),
+        1000 / 512,
+        "height_trace",
+        "scan.spm",
+        frame_metadata=[
+            {"frame_pixel_size_nm": 1000 / 512, "frame_pixel_size_y_nm": 1000 / 256}
+            for _ in range(2)
+        ],
+    )
+
+
+def test_ome_tiff_saves_and_reloads_the_y_pixel_size(tmp_path, caplog):
+    """OME-TIFF saves the Y pixel size and reads it back on loading."""
+    path = tmp_path / "scan.ome.tif"
+    save_ome_tiff_stack(path, _non_square_stack())
+    with tifffile.TiffFile(path) as tif:
+        # OME sizes are in µm.
+        assert 'PhysicalSizeX="0.001953125"' in tif.ome_metadata
+        assert 'PhysicalSizeY="0.00390625"' in tif.ome_metadata
+        tags = tif.pages[0].tags
+        x_resolution = tags["XResolution"].value
+        y_resolution = tags["YResolution"].value
+    # Pixels per inch: twice as many along X as along Y.
+    assert x_resolution[0] / x_resolution[1] == pytest.approx(
+        2 * y_resolution[0] / y_resolution[1], rel=1e-6
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        reloaded = load_afm_stack(path)
+    assert reloaded.frame_metadata[0]["frame_pixel_size_nm"] == pytest.approx(
+        1000 / 512
+    )
+    assert reloaded.frame_metadata[0]["frame_pixel_size_y_nm"] == pytest.approx(
+        1000 / 256
+    )
+    assert _warnings(caplog, "not square")
+
+
+def test_ome_tiff_without_y_sizes_writes_the_x_size_for_both(tmp_path):
+    """OME-TIFF uses the X size for Y when frames record no Y size."""
+    stack = AFMImageStack(np.zeros((2, 4, 4)), 2.0, "height_trace", "plain.npz")
+    path = tmp_path / "plain.ome.tif"
+    save_ome_tiff_stack(path, stack)
+    with tifffile.TiffFile(path) as tif:
+        assert 'PhysicalSizeX="0.002"' in tif.ome_metadata
+        assert 'PhysicalSizeY="0.002"' in tif.ome_metadata
+    reloaded = load_ome_tiff_stack(path)
+    assert reloaded.frame_metadata[0]["frame_pixel_size_y_nm"] == pytest.approx(2.0)
+
+
+def test_ome_tiff_refuses_a_y_size_that_changes_between_frames(tmp_path):
+    """OME-TIFF export raises if the Y size differs between frames."""
+    stack = _non_square_stack()
+    stack.frame_metadata[1]["frame_pixel_size_y_nm"] = 1000 / 128
+    with pytest.raises(ValueError, match="Y pixel size is not consistent"):
+        save_ome_tiff_stack(tmp_path / "mixed.ome.tif", stack)
+
+
+# --- End to end: load, process, export and reload ----------------------------
+
+
+@pytest.mark.parametrize("square_pixels", [True, False], ids=["resampled", "original"])
+def test_spm_processed_exported_and_reloaded(
+    resource_path, tmp_path, caplog, square_pixels
+):
+    """Load the .spm sample, process it, save OME-TIFF and reload: sizes are kept."""
+    stack = process_stack(
+        resource_path / "spm_folder_0",
+        channel="Height",
+        steps=[("remove_plane", {})],
+        square_pixels=square_pixels,
+    )
+    expected_shape = (4, 512, 512) if square_pixels else (4, 256, 512)
+    expected_y_nm = 1000 / 512 if square_pixels else 1000 / 256
+    assert stack.data.shape == expected_shape
+    assert [step["name"] for step in stack.provenance["processing"]["steps"]] == [
+        "remove_plane"
+    ]
+    assert ("resampled_to_square_pixels" in stack.acquisition) is square_pixels
+
+    path = tmp_path / "spm.ome.tif"
+    save_ome_tiff_stack(path, stack)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        reloaded = load_afm_stack(path)
+    assert reloaded.data.shape == expected_shape
+    np.testing.assert_allclose(reloaded.data, stack.data, rtol=1e-6)
+    for pixel_size_x, pixel_size_y in frame_pixel_sizes(reloaded):
+        assert pixel_size_x == pytest.approx(1000 / 512)
+        assert pixel_size_y == pytest.approx(expected_y_nm)
+    assert bool(_warnings(caplog, "pixels are not square")) is not square_pixels
+    assert reloaded.provenance["processing"]["steps"][0]["name"] == "remove_plane"

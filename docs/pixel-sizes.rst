@@ -110,5 +110,10 @@ first frame's.
 Saving
 ------
 
-NPZ and HDF5 bundles keep each frame's X and Y sizes, so a non-square stack
-saved without resampling warns again when it is loaded.
+NPZ and HDF5 bundles keep each frame's X and Y sizes. OME-TIFF files hold one
+size for each axis, written as ``PhysicalSizeX`` and ``PhysicalSizeY``, so all
+frames must share them (see :doc:`exporting`). A non-square stack saved without
+resampling warns again when it is loaded.
+
+Viewers such as Fiji show one image pixel per screen pixel, so a non-square
+image looks squashed there too, but its measurements use both sizes.

@@ -320,9 +320,9 @@ def load_h5_bundle(path: Path, channel: str = "height_trace") -> AFMImageStack:
 
 def _read_ome_xml(
     ome_xml: str | None, path, n_frames: int, channel: str
-) -> tuple[float, list[float], str]:
+) -> tuple[float, float | None, list[float], str]:
     """
-    Read the pixel size, frame times and channel name from OME-XML.
+    Read the pixel sizes, frame times and channel name from OME-XML.
 
     Parameters
     ----------
@@ -337,13 +337,15 @@ def _read_ome_xml(
 
     Returns
     -------
-    tuple of (float, list of float, str)
-        Pixel size in nm (1.0 if missing, with a warning), frame times in s
-        (the frame index if missing) and the channel name.
+    tuple of (float, float or None, list of float, str)
+        X pixel size in nm (1.0 if missing, with a warning), Y pixel size in nm
+        (None if missing), frame times in s (the frame index if missing) and
+        the channel name.
     """
     import xml.etree.ElementTree as ET
 
     ps_nm = 1.0
+    pixel_size_y_nm = None
     timestamps = [float(i) for i in range(n_frames)]
     if ome_xml is None:
         logger.warning(
@@ -351,7 +353,7 @@ def _read_ome_xml(
             "times set to the frame index.",
             path,
         )
-        return ps_nm, timestamps, channel
+        return ps_nm, pixel_size_y_nm, timestamps, channel
     try:
         root = ET.fromstring(ome_xml)
         ns = {"ome": "http://www.openmicroscopy.org/Schemas/OME/2016-06"}
@@ -363,6 +365,8 @@ def _read_ome_xml(
             logger.warning(
                 "%s has no PhysicalSizeX: pixel size assumed to be 1.0 nm.", path
             )
+        if pixels is not None and pixels.attrib.get("PhysicalSizeY"):
+            pixel_size_y_nm = float(pixels.attrib["PhysicalSizeY"]) * 1e3
 
         planes = root.findall(".//ome:Plane", namespaces=ns)
         time_points = [float(p.attrib.get("DeltaT", i)) for i, p in enumerate(planes)]
@@ -374,7 +378,7 @@ def _read_ome_xml(
             channel = channel_elem.attrib["Name"]
     except Exception as e:
         logger.warning(f"Failed to parse OME-XML metadata for {path}: {e}")
-    return ps_nm, timestamps, channel
+    return ps_nm, pixel_size_y_nm, timestamps, channel
 
 
 def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageStack:
@@ -400,11 +404,14 @@ def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageSt
         present, with these fallbacks:
 
         - pixel size from ``PhysicalSizeX`` (µm, converted to nm), else 1.0 nm;
+        - Y pixel size (``frame_pixel_size_y_nm``) from ``PhysicalSizeY``, else
+          unknown (None), so non-square pixels are found again on loading;
         - frame times from each plane's ``DeltaT``, else the frame index;
         - provenance from TIFF tag 65000, else from a ``UserDataProvenance``
           entry in the image description, else empty.
 
-        ``frame_metadata`` holds only ``timestamp`` and ``frame_pixel_size_nm``.
+        ``frame_metadata`` holds only ``timestamp``, ``frame_pixel_size_nm`` and
+        ``frame_pixel_size_y_nm``.
         ``stack.provenance["bundle"]`` records the file it was read from
         (``bundle_file``) and its type (``bundle_type``).
 
@@ -447,13 +454,14 @@ def load_ome_tiff_stack(path: Path, channel: str = "height_trace") -> AFMImageSt
         else:
             raise ValueError(f"Unexpected OME-TIFF shape: {img.shape}")
 
-        ps_nm, timestamps, channel_name = _read_ome_xml(
+        ps_nm, pixel_size_y_nm, timestamps, channel_name = _read_ome_xml(
             ome_xml, path, data.shape[0], channel
         )
 
         frame_metadata = [{"timestamp": t} for t in timestamps]
         for frame in frame_metadata:
             frame["frame_pixel_size_nm"] = ps_nm
+            frame["frame_pixel_size_y_nm"] = pixel_size_y_nm
 
         stack = AFMImageStack(
             data=data,
