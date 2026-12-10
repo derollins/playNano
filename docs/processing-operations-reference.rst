@@ -49,9 +49,15 @@ module :mod:`playnano.processing.masked_filters` that contains masked variants o
    * - :func:`~playnano.processing.filters.gaussian_filter`
      - Apply Gaussian smoothing. NaN pixels stay NaN and do not spread; their neighbours are smoothed using finite pixels only.
      - sigma (float), default: 1.0
+   * - :func:`~playnano.processing.filters.gaussian_nm`
+     - As ``gaussian_filter``, but with the width in nm, converted to pixels with each frame's pixel size (X and Y separately for non-square pixels).
+     - sigma_nm (float), default: 2.0 (each frame's metadata is passed by the pipeline)
    * - :func:`~playnano.processing.filters.vertical_flip`
      - Vertically flip an image.
      - None
+   * - :func:`~playnano.processing.filters.no_data_to_nan`
+     - Set the pixels the file marks as having no data (recorded in each frame's metadata by the reader, for example unscanned lines in JPK files) to NaN. Use it first; stack edits may come before it. See :ref:`incomplete-frames`.
+     - None (each frame's metadata is passed by the pipeline)
 
 Masks (2D Binary Operations)
 ----------------------------

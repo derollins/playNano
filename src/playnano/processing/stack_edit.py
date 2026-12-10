@@ -23,7 +23,7 @@ from typing import Callable
 
 import numpy as np
 
-from playnano.utils.versioning import versioned_filter
+from playnano.utils.decorators import versioned_filter
 
 
 @versioned_filter("0.1.0")

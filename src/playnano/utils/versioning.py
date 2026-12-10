@@ -1,34 +1,18 @@
-"""Module for applying version numbers to filters and masks."""
+"""
+Deprecated: use :mod:`playnano.utils.decorators` instead.
 
+This module was renamed to :mod:`playnano.utils.decorators`, which also holds
+the decorators for filters that read frame metadata. Importing it still works,
+with a :class:`DeprecationWarning`, and will stop working in a future release.
+"""
 
-def versioned_filter(version: str):
-    """
-    Add decorator to assign a version number to a filter or mask function.
+import warnings
 
-    This adds a ``__version__`` attribute to the decorated function, which can
-    be used for provenance tracking or documentation purposes.
+from playnano.utils.decorators import versioned_filter  # noqa: F401
 
-    Parameters
-    ----------
-    version : str
-        The version string to assign to the function, e.g., "1.0.0".
-
-    Returns
-    -------
-    callable
-        The decorated function with a ``__version__`` attribute.
-
-    Examples
-    --------
-    >>> @versioned_filter("1.0.0")
-    ... def gaussian_filter(frame, sigma=1.0):
-    ...     ...
-    >>> gaussian_filter.__version__
-    '1.0.0'
-    """
-
-    def decorator(fn):
-        fn.__version__ = version
-        return fn
-
-    return decorator
+warnings.warn(
+    "playnano.utils.versioning is deprecated and will be removed in a future "
+    "release; import versioned_filter from playnano.utils.decorators instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)

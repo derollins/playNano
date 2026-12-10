@@ -160,6 +160,11 @@ def _check_step_parameters(
         sig = inspect.signature(fn)
     except (TypeError, ValueError):
         return
+    if "frame_metadata" in kwargs and "frame_metadata" in sig.parameters:
+        raise StepParameterError(
+            f"Step '{name}': frame_metadata is passed by the pipeline (each "
+            "frame's metadata) and cannot be set as a parameter."
+        )
     try:
         sig.bind(None, **kwargs)
     except TypeError as e:
@@ -167,6 +172,7 @@ def _check_step_parameters(
             p.name
             for p in list(sig.parameters.values())[1:]
             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+            and p.name != "frame_metadata"
         ]
         raise StepParameterError(
             f"Step '{name}': {e}. Its parameters are: "
@@ -514,7 +520,9 @@ class ProcessingPipeline:
 
         **Custom steps** (``fn=``) are a way to try out a new filter before making
         it a plugin. ``fn`` is called as ``fn(frame, **kwargs)`` for each 2D frame
-        and must return an array of numbers of the same shape. It is checked like
+        and must return an array of numbers of the same shape; if it has a
+        ``frame_metadata`` parameter, it is also passed the frame's metadata
+        (as built-in ``no_data_to_nan`` is). It is checked like
         any step, but its results depend on code that playNano cannot install:
         provenance records it as ``"source": "custom"`` with its module, name and
         a SHA-256 hash of its source, and a warning is logged once per run. Custom
@@ -1172,6 +1180,38 @@ class ProcessingPipeline:
         self._record_step(step_record)
         return arr, new_mask
 
+    def _warn_missing_frame_metadata(self, step_name: str, fn) -> None:
+        """
+        Warn if frames lack metadata keys the filter declares it reads.
+
+        Filters declare the keys with
+        :func:`~playnano.afm_stack.uses_frame_metadata`. A key is often missing
+        because the stack was reloaded from a format that does not keep it,
+        such as OME-TIFF.
+
+        Parameters
+        ----------
+        step_name : str
+            Name of the filter step.
+        fn : callable
+            The filter function.
+        """
+        n_frames = len(self.stack.frame_metadata)
+        for key in getattr(fn, "frame_metadata_keys", ()):
+            missing = sum(key not in metadata for metadata in self.stack.frame_metadata)
+            if missing:
+                logger.warning(
+                    "Step '%s' reads '%s' from each frame's metadata, but %d of %d "
+                    "frames do not have it, so the step may not work as intended "
+                    "on them. Some formats do not keep all frame metadata (OME-TIFF "
+                    "keeps only times and pixel sizes); load the original file or "
+                    "an NPZ or HDF5 bundle.",
+                    step_name,
+                    key,
+                    missing,
+                    n_frames,
+                )
+
     def _handle_filter_step(
         self,
         step_idx: int,
@@ -1215,6 +1255,8 @@ class ProcessingPipeline:
             step_record["masked_function"] = getattr(masked_fn, "__name__", None)
             step_record["version"] = self._get_step_version(masked_fn, "filter")
             step_record["function_module"] = getattr(masked_fn, "__module__", None)
+        if masked_fn is None:
+            self._warn_missing_frame_metadata(step_name, fn)
         new_arr = self.stack._execute_filter_step(fn, arr, mask, step_name, **kwargs)
         safe_name = step_name.replace(" ", "_")
         proc_key = f"step_{step_idx}_{safe_name}"

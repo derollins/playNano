@@ -192,6 +192,9 @@ same rules apply to built-in steps and plugins.
 Output that :func:`numpy.asarray` converts to the required array (for example a
 nested list) is accepted and converted, but steps should return NumPy arrays.
 
+A filter can also be given each frame's metadata, such as its pixel size or time,
+by having a ``frame_metadata`` parameter: see `Filters that use frame metadata`_.
+
 **Frame size and pixel size.** Every frame of a stack has the same shape, so a
 filter cannot change the frame size. Steps that crop frames are video processing
 steps (for example ``crop_square`` and ``intersection_crop``). playNano assumes a
@@ -563,6 +566,50 @@ shows whether the code you have now is the code that ran; it covers only the
 function's own source, not functions it calls, and is ``None`` when the source cannot
 be read (for example a function made with ``exec``). Each custom step used is also
 listed once in ``stack.provenance["processing"]["custom_steps"]``.
+
+Filters that use frame metadata
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A filter (built-in, plugin or custom) that has a parameter called
+``frame_metadata`` is called as ``fn(frame, frame_metadata=..., **params)``: for
+each frame, the pipeline passes a copy of that frame's entry in
+``stack.frame_metadata``. Use it when a filter needs to know something about the
+frame, such as its pixel size, which can differ between frames. The keys the
+readers fill are listed in ``FRAME_METADATA_KEYS`` in
+:mod:`playnano.utils.io_utils`.
+
+- ``frame_metadata`` cannot be given as a step parameter, and the wizard does
+  not ask for it.
+- The filter gets a copy, so changing it does not change the stack.
+- Declare the keys the filter reads with
+  :func:`~playnano.utils.decorators.uses_frame_metadata`. The pipeline then
+  warns before running the filter if some frames lack one of them. This happens,
+  for example, after reloading an OME-TIFF file, which keeps only times and pixel
+  sizes.
+- With a mask active, built-in filters that have a masked version run that
+  instead, without the metadata.
+
+For example, a median filter whose window is given in nanometres rather than
+pixels:
+
+.. code-block:: python
+
+   from scipy.ndimage import median_filter
+
+   from playnano.utils.decorators import uses_frame_metadata, versioned_filter
+
+
+   @versioned_filter("0.1.0")
+   @uses_frame_metadata("frame_pixel_size_nm")
+   def median_nm(frame, frame_metadata=None, size_nm=5.0):
+       """Return the frame median-filtered over a window ``size_nm`` nm wide."""
+       size_px = max(1, round(size_nm / frame_metadata["frame_pixel_size_nm"]))
+       return median_filter(frame, size=size_px)
+
+It can be registered as a plugin, or tried first as a custom step with
+``pipeline.add_filter("median_nm", fn=median_nm, size_nm=4.0)``. The built-in
+filters ``gaussian_nm`` (reading the pixel sizes) and ``no_data_to_nan`` (reading
+``no_data_value``) work the same way.
 
 Tips & Troubleshooting
 ----------------------

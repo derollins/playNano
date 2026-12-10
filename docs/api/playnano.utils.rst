@@ -9,6 +9,7 @@ Submodules
 
    playnano.utils.colormaps
    playnano.utils.constants
+   playnano.utils.decorators
    playnano.utils.io_utils
    playnano.utils.param_utils
    playnano.utils.system_info

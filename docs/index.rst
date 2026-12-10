@@ -97,6 +97,7 @@ User Guide
    processing
    processing-operations-reference
    pixel-sizes
+   incomplete-frames
    exporting
    colormaps
    analysis

@@ -59,6 +59,7 @@ SKIP_PARAM_NAMES = {
     "array",
     "frame",
     "video",
+    "frame_metadata",
 }
 
 logger = logging.getLogger(__name__)

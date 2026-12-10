@@ -10,6 +10,8 @@ from sklearn.preprocessing import PolynomialFeatures
 
 import playnano.processing.filters as filters
 import playnano.processing.mask_generators as mask_gen
+from playnano.afm_stack import AFMImageStack
+from playnano.errors import StepParameterError
 from playnano.processing.masked_filters import (
     polynomial_flatten_masked,
     remove_plane_masked,
@@ -17,6 +19,9 @@ from playnano.processing.masked_filters import (
     zero_mean_masked,
     zero_median_masked,
 )
+from playnano.processing.pipeline import ProcessingPipeline
+from playnano.utils.decorators import uses_frame_metadata
+from playnano.utils.io_utils import build_frame_metadata
 
 structure = generate_binary_structure(rank=2, connectivity=2)  # 8-connectivity
 
@@ -179,7 +184,9 @@ def test_register_filters_keys():
         "zero_median",
         "polynomial_flatten",
         "gaussian_filter",
+        "gaussian_nm",
         "vertical_flip",
+        "no_data_to_nan",
     }
     assert set(keys) == expected
 
@@ -780,3 +787,167 @@ def test_mask_adaptive_unchanged_without_leading_nan():
                     block > block[finite].mean()
                 ) & finite
     np.testing.assert_array_equal(mask_gen.mask_adaptive(data, block_size=15), expected)
+
+
+# --- Filters that read frame metadata: no_data_to_nan, gaussian_nm ---
+
+
+def _three_frame_stack(pixel_sizes_nm=(1.0, 1.0, 1.0)):
+    """Return a small stack whose frames have timestamps 0, 1, 2 and pixel sizes."""
+    data = np.zeros((len(pixel_sizes_nm), 4, 5))
+    data[:] = np.arange(20.0).reshape(4, 5)
+    metadata = [
+        build_frame_metadata(timestamp=float(i), frame_pixel_size_nm=size)
+        for i, size in enumerate(pixel_sizes_nm)
+    ]
+    return AFMImageStack(data, pixel_sizes_nm[0], "height", "x.jpk", metadata)
+
+
+def _run(stack, *steps):
+    """Run the steps, each a name or a (name, params) tuple, and return the data."""
+    pipeline = ProcessingPipeline(stack)
+    for step in steps:
+        name, params = step if isinstance(step, tuple) else (step, {})
+        pipeline.add_filter(name, **params)
+    return pipeline.run()
+
+
+def test_no_data_to_nan_sets_exactly_the_marked_pixels():
+    """Test that no_data_to_nan sets only the marked pixels to NaN."""
+    frame = np.array([[1.0, -436.0], [-436.0, 2.0]], dtype=np.float32)
+    result = filters.no_data_to_nan(
+        frame, {"no_data_value": -436.0, "no_data_pixels": 2}
+    )
+    assert np.isnan(result).tolist() == [[False, True], [True, False]]
+    assert result[0, 0] == 1.0 and result[1, 1] == 2.0
+    assert frame[0, 1] == -436.0  # the input is not changed
+
+
+def test_no_data_to_nan_without_no_data_value_returns_a_copy():
+    """Test that no_data_to_nan returns a copy when nothing is marked."""
+    frame = np.arange(4.0).reshape(2, 2)
+    for metadata in (None, {}, {"no_data_value": None, "no_data_pixels": 0}):
+        result = filters.no_data_to_nan(frame, metadata)
+        np.testing.assert_array_equal(result, frame)
+        assert result is not frame
+
+
+def test_no_data_to_nan_integer_frame_becomes_float():
+    """Test that no_data_to_nan turns an integer frame into floats."""
+    frame = np.array([[5, 7]], dtype=np.int32)
+    result = filters.no_data_to_nan(frame, {"no_data_value": 7, "no_data_pixels": 1})
+    assert np.issubdtype(result.dtype, np.floating)
+    assert result[0, 0] == 5 and np.isnan(result[0, 1])
+
+
+def test_no_data_to_nan_refuses_changed_data():
+    """After levelling the placeholder no longer matches: an error, not a no-op."""
+    frame = np.array([[1.0, -436.0]]) - 0.5
+    with pytest.raises(ValueError, match="put no_data_to_nan first"):
+        filters.no_data_to_nan(frame, {"no_data_value": -436.0, "no_data_pixels": 1})
+
+
+def test_gaussian_nm_converts_sigma_with_the_pixel_size():
+    """Test that gaussian_nm equals gaussian_filter with sigma in pixels."""
+    frame = np.random.default_rng(0).random((20, 30))
+    result = filters.gaussian_nm(frame, {"frame_pixel_size_nm": 2.0}, sigma_nm=3.0)
+    np.testing.assert_allclose(result, filters.gaussian_filter(frame, sigma=1.5))
+
+
+def test_gaussian_nm_non_square_pixels_use_each_axis_size():
+    """Test that gaussian_nm uses the Y pixel size for rows, X for columns."""
+    from scipy import ndimage
+
+    frame = np.random.default_rng(1).random((20, 30))
+    metadata = {"frame_pixel_size_nm": 1.0, "frame_pixel_size_y_nm": 4.0}
+    result = filters.gaussian_nm(frame, metadata, sigma_nm=4.0)
+    np.testing.assert_allclose(result, ndimage.gaussian_filter(frame, sigma=(1, 4)))
+
+
+def test_gaussian_nm_needs_a_pixel_size():
+    """Test that gaussian_nm raises without a positive pixel size."""
+    frame = np.zeros((4, 4))
+    for metadata in (None, {}, {"frame_pixel_size_nm": 0.0}):
+        with pytest.raises(ValueError, match="frame_pixel_size_nm"):
+            filters.gaussian_nm(frame, metadata)
+    with pytest.raises(ValueError, match="sigma_nm"):
+        filters.gaussian_nm(frame, {"frame_pixel_size_nm": 1.0}, sigma_nm=-1.0)
+
+
+def test_gaussian_nm_in_a_pipeline_uses_each_frames_pixel_size():
+    """Test that gaussian_nm smooths frames of different pixel sizes alike in nm."""
+    frame = np.random.default_rng(2).random((16, 16))
+    metadata = [
+        build_frame_metadata(timestamp=float(i), frame_pixel_size_nm=size)
+        for i, size in enumerate([1.0, 2.0])
+    ]
+    stack = AFMImageStack(np.stack([frame, frame]), 1.0, "h", "x.jpk", metadata)
+    out = _run(stack, ("gaussian_nm", {"sigma_nm": 2.0}))
+    np.testing.assert_allclose(out[0], filters.gaussian_filter(frame, sigma=2.0))
+    np.testing.assert_allclose(out[1], filters.gaussian_filter(frame, sigma=1.0))
+
+
+def test_frame_metadata_cannot_be_set_as_a_parameter():
+    """Test that frame_metadata cannot be given as a step parameter."""
+    pipeline = ProcessingPipeline(_three_frame_stack())
+    with pytest.raises(StepParameterError, match="passed by the pipeline"):
+        pipeline.add_filter("no_data_to_nan", frame_metadata={})
+    with pytest.raises(StepParameterError, match="parameters are: none"):
+        pipeline.add_filter("no_data_to_nan", value=-436.0)
+
+
+def test_custom_filter_with_frame_metadata_parameter_gets_it():
+    """Test that a custom filter with a frame_metadata parameter gets it."""
+    seen = []
+
+    def record_timestamp(frame, frame_metadata=None):
+        seen.append(frame_metadata["timestamp"])
+        return frame
+
+    pipeline = ProcessingPipeline(_three_frame_stack())
+    pipeline.add_filter("record_timestamp", fn=record_timestamp)
+    pipeline.run()
+    assert seen == [0.0, 1.0, 2.0]
+
+
+def test_custom_filter_cannot_change_the_stack_metadata():
+    """Test that a filter gets a copy of each frame's metadata."""
+
+    def change_metadata(frame, frame_metadata=None):
+        frame_metadata["timestamp"] = -1.0
+        return frame
+
+    stack = _three_frame_stack()
+    pipeline = ProcessingPipeline(stack)
+    pipeline.add_filter("change_metadata", fn=change_metadata)
+    pipeline.run()
+    assert [m["timestamp"] for m in stack.frame_metadata] == [0.0, 1.0, 2.0]
+
+
+def test_custom_filter_warns_when_a_declared_key_is_missing(caplog):
+    """Test that a declared key missing from some frames gives one warning."""
+
+    @uses_frame_metadata("timestamp", "z_offset_nm")
+    def add_offset(frame, frame_metadata=None):
+        return frame + frame_metadata.get("z_offset_nm", 0.0)
+
+    stack = _three_frame_stack()
+    stack.frame_metadata[0]["z_offset_nm"] = 1.0
+    pipeline = ProcessingPipeline(stack)
+    pipeline.add_filter("add_offset", fn=add_offset)
+    with caplog.at_level(logging.WARNING):
+        pipeline.run()
+    (warning,) = [m for m in caplog.messages if "from each frame's metadata" in m]
+    assert "'add_offset' reads 'z_offset_nm'" in warning
+    assert "2 of 3 frames" in warning
+
+
+def test_wizard_does_not_ask_for_frame_metadata(monkeypatch):
+    """Test that the wizard does not ask for frame_metadata."""
+    from playnano.cli.utils import ask_for_processing_params
+
+    def no_input(prompt):
+        raise AssertionError(f"asked: {prompt}")
+
+    monkeypatch.setattr("builtins.input", no_input)
+    assert ask_for_processing_params("no_data_to_nan") == {}

@@ -14,7 +14,7 @@ import warnings
 import numpy as np
 
 from playnano.processing.filters import _fit_polynomial_surface
-from playnano.utils.versioning import versioned_filter
+from playnano.utils.decorators import versioned_filter
 
 logger = logging.getLogger(__name__)
 

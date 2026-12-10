@@ -14,10 +14,13 @@ import numpy as np
 from playnano.afm_stack import AFMImageStack
 from playnano.utils.io_utils import (
     HEIGHT_UNITS,
+    JPK_NO_DATA,
     build_frame_metadata,
     convert_height_units_to_nm,
+    count_no_data,
     decode_hdf5_attr,
     guess_height_data_units,
+    log_no_data_frames,
 )
 
 logger = logging.getLogger(__name__)
@@ -517,7 +520,8 @@ def load_h5jpk(
         The stack. Each ``frame_metadata`` entry holds ``timestamp`` (s from
         the first frame), ``frame_pixel_size_nm`` (X),
         ``frame_pixel_size_y_nm`` (Y), ``line_rate``,
-        ``frame_duration_s``, ``start_epoch_ms`` and ``scan_direction``.
+        ``frame_duration_s``, ``start_epoch_ms``, ``scan_direction``,
+        ``unscanned_lines`` and ``no_data_pixels``.
         ``stack.acquisition["bidirectional"]`` records whether the scan was
         interlaced.
 
@@ -531,6 +535,15 @@ def load_h5jpk(
     Pixel size, interlacing and scan direction are set per measurement, so they
     are the same for every frame. Only the first measurement in the file is read;
     a warning is logged if there are more.
+
+    Pixels holding JPK's "no data" value (2**31 - 1 in the raw data) are
+    handled as in :func:`~playnano.io.formats.read_jpk_folder.load_jpk_folder`:
+    loaded as stored and counted in each frame's metadata (whole lines not
+    scanned when a recording is stopped partway through a frame in
+    ``unscanned_lines``, all such pixels in ``no_data_pixels``, and the value
+    they loaded as in ``no_data_value``), for the ``no_data_to_nan``
+    processing step. They are left out when the height unit has to be
+    guessed. Seen in ``.jpk`` files; assumed to be the same in ``.h5-jpk``.
     """
     file_path = Path(file_path)
 
@@ -553,13 +566,39 @@ def load_h5jpk(
 
         # Load raw image data: shape (pixels, frames)
         raw_images = channel_group[dataset_name][:]
+        # Pixels without data (lines not scanned when a recording stops partway
+        # through a frame, and scattered pixels) hold JPK's "no data" value.
+        # They are loaded as stored, but kept out of the unit guess below.
+        unscanned = (
+            raw_images == JPK_NO_DATA
+            if np.issubdtype(raw_images.dtype, np.integer)
+            else np.zeros(raw_images.shape, dtype=bool)
+        )
 
         # Apply Z scaling and offset
         scaling, offset = _get_z_scaling_h5(channel_group)
-        images = (raw_images * scaling) + offset
-
-        # Convert to nm if necessary
-        images = apply_z_unit_conversion(images, channel_group, channel)
+        images = ((raw_images * scaling) + offset).astype(float)
+        no_data_value = None
+        if unscanned.any():
+            # The conversion only multiplies by a factor; work it out on a
+            # pixel with data and apply it to the placeholder too.
+            loaded_value = float(JPK_NO_DATA * scaling + offset)
+            images[unscanned] = np.nan
+            reference_index = np.flatnonzero(~unscanned & (images != 0))
+            reference_value = (
+                images.flat[reference_index[0]] if reference_index.size else None
+            )
+            images = apply_z_unit_conversion(images, channel_group, channel)
+            factor = (
+                images.flat[reference_index[0]] / reference_value
+                if reference_value is not None
+                else 1.0
+            )
+            no_data_value = loaded_value * factor
+            images[unscanned] = no_data_value
+        else:
+            # Convert to nm if necessary
+            images = apply_z_unit_conversion(images, channel_group, channel)
 
         # Get image shape and number of frames
         height_px, width_px = _get_image_shape(measurement_group)
@@ -567,11 +606,31 @@ def load_h5jpk(
 
         # Reshape each column vector (height, width) to get (num_frames, height, width)
         image_stack = np.empty((num_frames, height_px, width_px), dtype=images.dtype)
+        unscanned_lines, no_data_pixels = [], []
+        no_data_frames: list[tuple[int, str, int, int, int, int, float]] = []
         for i in range(num_frames):
             frame = images[:, i].reshape((height_px, width_px))
             if flip_image:
                 frame = np.flipud(frame)
             image_stack[i] = frame
+            lines, pixels = count_no_data(
+                unscanned[:, i].reshape((height_px, width_px))
+            )
+            unscanned_lines.append(lines)
+            no_data_pixels.append(pixels)
+            if pixels:
+                no_data_frames.append(
+                    (
+                        i,
+                        "",
+                        lines,
+                        height_px,
+                        pixels,
+                        height_px * width_px,
+                        no_data_value,
+                    )
+                )
+        log_no_data_frames(file_path.name, no_data_frames)
 
         # --- timing + scan mode (measurement-level, constant across frames) ---
         timestamps, frame_durations, start_ms = _frame_timing_h5(
@@ -596,6 +655,9 @@ def load_h5jpk(
                 frame_duration_s=frame_durations[i],
                 start_epoch_ms=start_ms[i],
                 scan_direction=scan_direction,
+                unscanned_lines=unscanned_lines[i],
+                no_data_pixels=no_data_pixels[i],
+                no_data_value=no_data_value if no_data_pixels[i] else None,
             )
             for i in range(num_frames)
         ]

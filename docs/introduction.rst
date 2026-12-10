@@ -79,6 +79,12 @@ pixel sizes along X and Y) or if the pixel size changes during the recording.
 Non-square pixels can be resampled to square ones with ``square_pixels=True``
 (``--square-pixels`` on the command line). See :doc:`pixel-sizes`.
 
+JPK files mark lines that were not scanned (when a recording is stopped partway
+through a frame), and other pixels without valid data, with a "no data" value.
+playNano records these pixels in each frame's metadata, warns about them, and
+the ``no_data_to_nan`` processing step sets them to NaN. See
+:doc:`incomplete-frames`.
+
 .. _citing-playnano:
 
 Citing playNano

@@ -26,7 +26,20 @@ FRAME_METADATA_KEYS = (
     "start_epoch_ms",
     "scan_direction",
     "line_rate",
+    "unscanned_lines",
+    "no_data_pixels",
+    "no_data_value",
 )
+
+#: Raw value, 2**31 - 1, that JPK writes for pixels without valid data. These
+#: are whole lines not scanned when a recording is stopped partway through a
+#: frame, and scattered pixels (often one near the start of a frame, and many
+#: when the tip loses the surface).
+JPK_NO_DATA = 2**31 - 1
+
+#: Fraction of a frame's pixels with no data (outside whole unscanned lines)
+#: above which the frame is named in a warning rather than only counted.
+NO_DATA_WARNING_FRACTION = 0.01
 
 HEIGHT_UNITS = ["m", "cm", "mm", "um", "nm", "pm"]
 
@@ -57,6 +70,87 @@ OUTPUT_EXTENSIONS = (
 # --- FRAME METADATA ------------------------------------------------
 
 
+def count_no_data(no_data: np.ndarray) -> tuple[int, int]:
+    """
+    Count whole lines and all pixels marked as having no data in one frame.
+
+    Parameters
+    ----------
+    no_data : numpy.ndarray of bool
+        True where the frame (lines, points) has no valid data.
+
+    Returns
+    -------
+    tuple of int
+        ``(unscanned_lines, no_data_pixels)``: lines with no data at all, and
+        all pixels with no data (including those lines).
+    """
+    return int(no_data.all(axis=1).sum()), int(no_data.sum())
+
+
+def log_no_data_frames(
+    source_name: str, frames: list[tuple[int, str, int, int, int, int, float]]
+) -> None:
+    """
+    Report frames with pixels the file marks as having no data.
+
+    The pixels are loaded as the file stores them; the warning recommends the
+    ``no_data_to_nan`` processing step, which sets them to NaN as a recorded
+    step. Frames with whole unscanned lines (for example a recording stopped
+    partway through a frame) are named, and so are frames where more than
+    :data:`NO_DATA_WARNING_FRACTION` of the other pixels have no data (often
+    the tip losing the surface). Isolated pixels below that (often a single
+    pixel near the start of each frame) are counted in the same warning.
+
+    Parameters
+    ----------
+    source_name : str
+        Name of the file or folder loaded, for the start of the message.
+    frames : list of tuple
+        ``(frame_index, frame_label, unscanned_lines, total_lines,
+        no_data_pixels, total_pixels, no_data_value)`` for each frame with any
+        no-data pixel; ``frame_label`` is, for example, the frame's file name
+        (or an empty string).
+    """
+    if not frames:
+        return
+    incomplete, scattered_many, scattered_few, values = [], [], [], set()
+    for index, label, lines, total_lines, pixels, total_pixels, value in frames:
+        name = f"frame {index} ({label})" if label else f"frame {index}"
+        values.add(round(float(value), 3))
+        scattered = pixels - lines * (total_pixels // max(total_lines, 1))
+        if lines:
+            incomplete.append(f"{name}: {lines} of {total_lines} lines not scanned")
+        if scattered > NO_DATA_WARNING_FRACTION * total_pixels:
+            scattered_many.append(
+                f"{name}: {scattered} of {total_pixels} pixels (often the tip "
+                "losing the surface)"
+            )
+        elif scattered > 0:
+            scattered_few.append(scattered)
+    parts = incomplete + scattered_many
+    if scattered_few:
+        parts.append(
+            f"{len(scattered_few)} frame{'' if len(scattered_few) == 1 else 's'} "
+            f"with a few isolated pixels ({min(scattered_few)} to "
+            f"{max(scattered_few)} per frame)"
+        )
+    logger.warning(
+        "%s: %d frame%s pixels with no data, which the file stores as a "
+        "placeholder value and which load as a height of %s: %s. Add the "
+        "no_data_to_nan processing step first to set them to NaN (recorded in "
+        "the provenance); processing then skips them. Leave frames with "
+        "unscanned lines out before align_frames, intersection_crop or "
+        "crop_square, with the drop_frames or drop_final_frames step or by "
+        "slicing the stack.",
+        source_name,
+        len(frames),
+        " has" if len(frames) == 1 else "s have",
+        " or ".join(f"{v:g}" for v in sorted(values)),
+        "; ".join(parts),
+    )
+
+
 def build_frame_metadata(
     *,
     timestamp: float,
@@ -66,6 +160,9 @@ def build_frame_metadata(
     start_epoch_ms: int | None = None,
     scan_direction: str | None = None,
     line_rate: float | None = None,
+    unscanned_lines: int | None = None,
+    no_data_pixels: int | None = None,
+    no_data_value: float | None = None,
 ) -> dict:
     """
     Make one frame's metadata dict, as every playNano reader does.
@@ -97,6 +194,18 @@ def build_frame_metadata(
         None (unknown).
     line_rate : float, optional
         Lines scanned per second. Default is None (unknown).
+    unscanned_lines : int, optional
+        Number of whole lines of the frame that were not scanned, for example
+        because the recording was stopped partway through the frame. 0 for a
+        complete frame; default is None (not checked by this reader).
+    no_data_pixels : int, optional
+        Number of pixels the file marks as having no valid data, including
+        those in unscanned lines. Default is None (not checked by this reader).
+    no_data_value : float, optional
+        The value these pixels have in the loaded data (the file's placeholder,
+        scaled like real data). The ``no_data_to_nan`` processing step uses it
+        to set them to NaN. None if the frame has no such pixels or the reader
+        does not check.
 
     Returns
     -------
@@ -115,6 +224,9 @@ def build_frame_metadata(
         "start_epoch_ms": None if start_epoch_ms is None else int(start_epoch_ms),
         "scan_direction": None if scan_direction is None else str(scan_direction),
         "line_rate": None if line_rate is None else float(line_rate),
+        "unscanned_lines": None if unscanned_lines is None else int(unscanned_lines),
+        "no_data_pixels": None if no_data_pixels is None else int(no_data_pixels),
+        "no_data_value": None if no_data_value is None else float(no_data_value),
     }
 
 
