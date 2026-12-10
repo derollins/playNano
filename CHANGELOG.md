@@ -59,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`playnano.utils.versioning` is now `playnano.utils.decorators`.** The module holds the decorators for
   processing step functions: `versioned_filter`, and the new `uses_frame_metadata` and `takes_frame_metadata`.
   `from playnano.utils.versioning import versioned_filter` still works, with a `DeprecationWarning`, and will be
-  removed in a future release (#ISSUE).
+  removed in a future release- removal is Issue #157.
 
 ### Removed
 
