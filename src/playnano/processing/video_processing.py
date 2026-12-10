@@ -24,8 +24,8 @@ from scipy.ndimage import gaussian_filter
 from scipy.signal import correlate2d, fftconvolve
 from skimage.registration import phase_cross_correlation
 
+from playnano.utils.decorators import versioned_filter
 from playnano.utils.param_utils import param_conditions
-from playnano.utils.versioning import versioned_filter
 
 # -----------------------------------------------------------------------------#
 # Alignment

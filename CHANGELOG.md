@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 
+### Deprecated
+
+- **`playnano.utils.versioning` is now `playnano.utils.decorators`.** The module holds the decorators for
+  processing step functions, starting with `versioned_filter`. `from playnano.utils.versioning import
+  versioned_filter` still works, with a `DeprecationWarning`, and will be removed in a future release (#ISSUE).
+
 ### Removed
 
 - **`AFMImageStack.apply`**, deprecated in 0.5.5. Use `ProcessingPipeline`, which records provenance:
