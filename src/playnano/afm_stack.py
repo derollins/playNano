@@ -141,6 +141,22 @@ def _checked_frame_output(
     return arr
 
 
+def _first_frame_pixel_size(
+    frame_metadata: list[dict[str, Any]], default_nm: float
+) -> float:
+    """
+    Return the first frame's ``frame_pixel_size_nm``, or ``default_nm``.
+
+    ``AFMImageStack.pixel_size_nm`` is the first frame's pixel size, so this is
+    used to keep it right when frames are removed or a stack is sliced.
+    """
+    if frame_metadata and isinstance(frame_metadata[0], dict):
+        pixel_size = frame_metadata[0].get("frame_pixel_size_nm")
+        if pixel_size is not None and np.isfinite(pixel_size) and pixel_size > 0:
+            return float(pixel_size)
+    return float(default_nm)
+
+
 class AFMImageStack:
     """
     An AFM video: frames, pixel size, per-frame metadata, results and provenance.
@@ -653,9 +669,11 @@ class AFMImageStack:
         # Run the edit function to get the new 3D array
         new_arr = fn(arr, **kwargs)
 
-        # Only backup once per edit series to avoid redundant copies
+        # Only backup once per edit series to avoid redundant copies. The stack's
+        # pixel size is backed up with the metadata: both describe the raw frames.
         if "frame_metadata_before_edit" not in self.state_backups:
             self.state_backups["frame_metadata_before_edit"] = list(self.frame_metadata)
+            self.state_backups["pixel_size_nm_before_edit"] = self.pixel_size_nm
 
         # Update frame metadata by removing corresponding entries. The indices
         # may be a list or a NumPy array, so test the length, not truthiness.
@@ -665,12 +683,17 @@ class AFMImageStack:
                 meta for i, meta in enumerate(self.frame_metadata) if i not in dropped
             ]
 
-        # Optional: sanity check
+        # Sanity check
         if len(self.frame_metadata) != new_arr.shape[0]:
             raise RuntimeError(
                 f"frame_metadata length mismatch after edit "
                 f"({len(self.frame_metadata)} vs {new_arr.shape[0]})."
             )
+        # pixel_size_nm is the first frame's; after dropping frames that is a
+        # different frame, which may have another pixel size.
+        self.pixel_size_nm = _first_frame_pixel_size(
+            self.frame_metadata, self.pixel_size_nm
+        )
         return new_arr
 
     def restore_frame_metadata(self):
@@ -682,6 +705,9 @@ class AFMImageStack:
         :meth:`restore_raw`.
         """
         backup = self.state_backups.pop("frame_metadata_before_edit", None)
+        pixel_size_backup = self.state_backups.pop("pixel_size_nm_before_edit", None)
+        if pixel_size_backup is not None:
+            self.pixel_size_nm = pixel_size_backup
         if backup is not None:
             self.frame_metadata = backup
             logger.info("Frame metadata restored from state_backups.")
@@ -840,8 +866,10 @@ class AFMImageStack:
         idx : int or slice
             An integer (Python or NumPy) gives that frame. A
             slice gives a new stack with those frames and their metadata, the same
-            pixel size, channel and file path, and no processed data, masks,
-            results or provenance. Its data is a view of this stack's data.
+            channel and file path, and no processed data, masks, results or
+            provenance. Its ``pixel_size_nm`` is its first frame's (this stack's,
+            if that frame does not record one). Its data is a view of this
+            stack's data.
 
         Returns
         -------
@@ -862,7 +890,7 @@ class AFMImageStack:
             sub_meta = self.frame_metadata[idx]
             return AFMImageStack(
                 data=sub_data,
-                pixel_size_nm=self.pixel_size_nm,
+                pixel_size_nm=_first_frame_pixel_size(sub_meta, self.pixel_size_nm),
                 channel=self.channel,
                 file_path=self.file_path,
                 frame_metadata=sub_meta,

@@ -708,16 +708,17 @@ class ProcessingPipeline:
         -------
         dict
             Shallow copies of ``processed``, ``masks``, ``frame_metadata`` and
-            ``state_backups``, and deep copies of the processing and environment
-            provenance. Arrays are not copied: steps make new arrays rather than
-            changing existing ones, and ``stack.data`` is only replaced at the end
-            of a successful run.
+            ``state_backups``, the stack's ``pixel_size_nm``, and deep copies of
+            the processing and environment provenance. Arrays are not copied:
+            steps make new arrays rather than changing existing ones, and
+            ``stack.data`` is only replaced at the end of a successful run.
         """
         prov = self.stack.provenance
         return {
             "processed": dict(self.stack.processed),
             "masks": dict(self.stack.masks),
             "frame_metadata": list(self.stack.frame_metadata),
+            "pixel_size_nm": self.stack.pixel_size_nm,
             "state_backups": dict(self.stack.state_backups),
             "processing": copy.deepcopy(prov.get("processing")),
             "environment": copy.deepcopy(prov.get("environment")),
@@ -736,6 +737,7 @@ class ProcessingPipeline:
         self.stack.processed = saved["processed"]
         self.stack.masks = saved["masks"]
         self.stack.frame_metadata = saved["frame_metadata"]
+        self.stack.pixel_size_nm = saved["pixel_size_nm"]
         self.stack.state_backups = saved["state_backups"]
         prov = self.stack.provenance
         prov["processing"] = saved["processing"]
@@ -776,7 +778,8 @@ class ProcessingPipeline:
         ------------
         - Sets ``stack.processed["raw"]`` to a copy of the current data if missing.
         - Restores ``stack.frame_metadata`` from
-          ``stack.state_backups["frame_metadata_before_edit"]``.
+          ``stack.state_backups["frame_metadata_before_edit"]``, and
+          ``stack.pixel_size_nm`` from ``"pixel_size_nm_before_edit"``.
         - Removes ``step_*`` keys from ``stack.processed`` and ``stack.masks``.
         - May set ``stack.provenance["processing"]["earlier_steps"]``.
         """
@@ -805,6 +808,11 @@ class ProcessingPipeline:
         )
         if metadata_before_edit is not None:
             stack.frame_metadata = list(metadata_before_edit)
+        pixel_size_before_edit = stack.state_backups.pop(
+            "pixel_size_nm_before_edit", None
+        )
+        if pixel_size_before_edit is not None:
+            stack.pixel_size_nm = float(pixel_size_before_edit)
         n_raw_frames = stack.processed["raw"].shape[0]
         if len(stack.frame_metadata) != n_raw_frames:
             raise ProcessingError(

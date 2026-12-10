@@ -8,6 +8,7 @@ from playnano.processing.stack_edit import (
     drop_frame_range,
     drop_frames,
     register_stack_edit_processing,
+    select_frame_range,
     select_frames,
 )
 
@@ -174,11 +175,13 @@ def test_register_stack_edit_processing_contains_expected_keys():
         "drop_frames",
         "drop_frame_range",
         "select_frames",
+        "select_frame_range",
         "drop_final_frames",
     }
     assert registry["drop_frames"] is drop_frames
     assert registry["drop_frame_range"] is drop_frame_range
     assert registry["select_frames"] is select_frames
+    assert registry["select_frame_range"] is select_frame_range
     assert registry["drop_final_frames"] is drop_final_frames
 
 
@@ -193,3 +196,25 @@ def test_versioned_filter_metadata_attached():
     assert drop_frames.__version__ == "0.1.0"
     assert hasattr(drop_frame_range, "__version__")
     assert hasattr(select_frames, "__version__")
+
+
+# select_frame_range
+
+
+def test_select_frame_range_drops_every_other_frame(sample_stack):
+    """select_frame_range returns the frames outside start .. end - 1."""
+    assert select_frame_range(sample_stack, 1, 3) == [0, 3, 4]
+    assert select_frame_range(sample_stack, 0, 5) == []
+
+
+@pytest.mark.parametrize(("start", "end"), [(-1, 2), (0, 6), (3, 3), (4, 2)])
+def test_select_frame_range_invalid(sample_stack, start, end):
+    """select_frame_range raises ValueError for an invalid range."""
+    with pytest.raises(ValueError, match="Invalid range"):
+        select_frame_range(sample_stack, start, end)
+
+
+def test_select_frame_range_needs_a_3d_array():
+    """select_frame_range raises ValueError for an array that is not 3D."""
+    with pytest.raises(ValueError, match="3D"):
+        select_frame_range(np.zeros((2, 2)), 0, 1)

@@ -147,6 +147,9 @@ updates the frame metadata and timestamps.
    * - :func:`~playnano.processing.stack_edit.select_frames`
      - Generate a list of frame indices to drop, keeping only the selected frames.
      - data (ndarray, 3D), keep_indices (list of int, frames to retain).
+   * - :func:`~playnano.processing.stack_edit.select_frame_range`
+     - Generate a list of frame indices to drop, keeping only the frames from start (inclusive) to end (exclusive).
+     - data (ndarray, 3D), start (int, inclusive), end (int, exclusive).
    * - :func:`~playnano.processing.stack_edit.drop_final_frames`
      - Generate a list of frame indices to drop, removing the last N frames.
      - data (ndarray, 3D), n_frames_to_drop (int, number of final frames to remove, default is 1).

@@ -15,8 +15,9 @@ from playnano.cli.entrypoint import main
 from playnano.io.data_loaders import (
     load_h5_bundle,
     load_npz_bundle,
+    load_ome_tiff_stack,
 )
-from playnano.io.export_data import save_h5_bundle, save_npz_bundle
+from playnano.io.export_data import save_h5_bundle, save_npz_bundle, save_ome_tiff_stack
 from playnano.io.formats.read_aris import load_slow_axis_pixel_sizes
 from playnano.io.formats.read_h5jpk import (
     _jpk_pixel_to_nm_scaling_h5,
@@ -33,6 +34,7 @@ from playnano.io.pixel_size import (
     frame_pixel_sizes,
     resample_to_square_pixels,
 )
+from playnano.processing.pipeline import ProcessingPipeline
 
 
 def _stack(data, pixel_size_x, pixel_size_y, n_frames=None):
@@ -590,6 +592,19 @@ def test_square_pixels_flag_reaches_the_wizard(monkeypatch):
     assert wizard.call_args.kwargs["square_pixels"] is True
 
 
+# --- Pixel size changing during a recording --------------------------------
+
+
+def _stack_with_sizes(pixel_sizes):
+    return AFMImageStack(
+        np.zeros((len(pixel_sizes), 4, 4)),
+        pixel_size_nm=pixel_sizes[0],
+        channel="HeightTrace",
+        file_path="zoom.aris",
+        frame_metadata=[{"frame_pixel_size_nm": size} for size in pixel_sizes],
+    )
+
+
 # --- Media export scale bar -------------------------------------------------
 
 
@@ -634,6 +649,73 @@ def test_unknown_x_size_falls_back_to_the_stack_size(caplog):
 
 # --- The warning's step, pixel_size_nm after frame edits, and one
 #  resampling record per run of pixel size -----------------------
+
+
+def test_slice_takes_its_first_frames_pixel_size():
+    """A slice's pixel_size_nm is its first frame's."""
+    stack = _stack_with_sizes([7.8125] * 2 + [1.171875] * 3)
+    assert stack[2:].pixel_size_nm == pytest.approx(1.171875)
+    assert stack[:2].pixel_size_nm == pytest.approx(7.8125)
+
+
+def test_slice_without_frame_sizes_keeps_the_stack_pixel_size():
+    """A slice keeps the stack's pixel_size_nm when frames record no size."""
+    stack = AFMImageStack(np.zeros((3, 4, 4)), 2.0, "height_trace", "plain.npz")
+    assert stack[1:].pixel_size_nm == 2.0
+
+
+def test_stack_edit_updates_pixel_size_and_a_rerun_restores_it(caplog):
+    """A frame edit updates pixel_size_nm, and a rerun from raw restores it."""
+    stack = _stack_with_sizes([7.8125] * 2 + [1.171875] * 3)
+    pipeline = ProcessingPipeline(stack).add_filter(
+        "select_frame_range", start=2, end=5
+    )
+    pipeline.run()
+    assert stack.pixel_size_nm == pytest.approx(1.171875)
+    assert stack.state_backups["pixel_size_nm_before_edit"] == pytest.approx(7.8125)
+
+    # A new run starts from the raw frames, so the original size comes back.
+    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    assert stack.data.shape[0] == 5
+    assert stack.pixel_size_nm == pytest.approx(7.8125)
+
+
+def test_restore_frame_metadata_restores_the_pixel_size():
+    """restore_frame_metadata also restores pixel_size_nm."""
+    stack = _stack_with_sizes([7.8125] * 2 + [1.171875] * 3)
+    ProcessingPipeline(stack).add_filter("drop_frame_range", start=0, end=2).run()
+    stack.restore_frame_metadata()
+    assert len(stack.frame_metadata) == 5
+    assert stack.pixel_size_nm == pytest.approx(7.8125)
+    assert "pixel_size_nm_before_edit" not in stack.state_backups
+
+
+def test_ome_tiff_export_after_keeping_one_pixel_size(tmp_path):
+    """OME-TIFF export refused this before: pixel_size_nm was the dropped frames'."""
+    stack = _stack_with_sizes([7.8125] * 2 + [1.171875] * 3)
+    ProcessingPipeline(stack).add_filter("select_frame_range", start=2, end=5).run()
+    path = tmp_path / "kept.ome.tif"
+    save_ome_tiff_stack(path, stack)
+    reloaded = load_ome_tiff_stack(path)
+    assert reloaded.data.shape[0] == 3
+    assert reloaded.pixel_size_nm == pytest.approx(1.171875, rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("save", "load"),
+    [(save_npz_bundle, load_npz_bundle), (save_h5_bundle, load_h5_bundle)],
+)
+def test_raw_bundle_keeps_the_raw_first_frames_pixel_size(tmp_path, save, load):
+    """Raw bundles save the raw first frame's size; others the kept frames'."""
+    stack = _stack_with_sizes([7.8125] * 2 + [1.171875] * 3)
+    ProcessingPipeline(stack).add_filter("select_frame_range", start=2, end=5).run()
+    save(tmp_path / "raw", stack, raw=True)
+    raw_reloaded = load(next(tmp_path.glob("raw*")))
+    assert raw_reloaded.data.shape[0] == 5
+    assert raw_reloaded.pixel_size_nm == pytest.approx(7.8125)
+    save(tmp_path / "kept", stack)
+    kept_reloaded = load(next(tmp_path.glob("kept*")))
+    assert kept_reloaded.pixel_size_nm == pytest.approx(1.171875)
 
 
 def test_resampling_record_has_one_entry_per_run_of_pixel_size():

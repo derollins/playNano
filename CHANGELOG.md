@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Capture Now" images are sized correctly. JPK grid lengths are read as magnitudes, so flipped axes give
   positive sizes. Y sizes for non-square `.spm` files differ from AFMReader
   and TopoStats, which use the X size for both axes (#155).
+- **`select_frame_range` stack edit**: keeps the frames from `start` up to, but not including, `end`; the partner of
+  `drop_frame_range` (#155).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
 
@@ -53,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`pixel_size_nm` follows the first frame after frames are removed.** `stack[a:b]` and the stack edits
+  (`drop_frames`, `drop_frame_range`, `select_frames`, `select_frame_range`, `drop_final_frames`) kept the
+  original first frame's pixel size, so after removing frames of another size the stack-level value was wrong and
+  OME-TIFF export refused the stack. The value from before the edit is kept with the frame metadata, restored when
+  the pipeline runs again, and used for raw exports (#155).
 - **The README's citation gives the Zenodo DOI.** It asked people to cite the GitHub URL, its BibTeX had no DOI,
   and its title differed from `CITATION.cff`. It now gives the DOI, the same title as `CITATION.cff`, a `@software`
   BibTeX entry, and explains how to cite the version used. The docs have the same citation, in a new
