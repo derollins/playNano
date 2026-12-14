@@ -40,6 +40,7 @@ from playnano.io.export_data import export_bundles
 from playnano.io.gif_export import export_gif
 from playnano.io.image_sequence_export import export_image_sequence
 from playnano.io.video_export import export_video
+from playnano.processing import registry
 from playnano.processing.core import process_stack
 from playnano.utils.colormaps import DEFAULT_CMAP, resolve_cmap
 from playnano.utils.io_utils import (
@@ -864,10 +865,17 @@ class Wizard:
             self.io.say("Usage: add <processing_step>")
             return
         step_name = parts[1]
+        if (message := registry.clash_message(step_name)) is not None:
+            self.io.say(message)
+            return
         if not is_valid_step(step_name):
             self.io.say(f"Unknown processing step: '{step_name}'")
             return
-        step_type = get_processing_step_type(step_name)
+        try:
+            step_type = get_processing_step_type(step_name)
+        except ImportError as error:
+            self.io.say(str(error))
+            return
         self.io.say(f"Adding {step_type}: {step_name}")
         # prefer the richer introspection but fallback to built-in prompts
         try:
