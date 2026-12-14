@@ -78,10 +78,11 @@ metadata, provenance, masks, and analysis results. Both pipelines operate on it.
 Raw AFM data is loaded into this class and the raw image data is held alongside
 timestamp information and any processing or analysis outputs.
 
-**Processing** transforms the data in `AFMImageStack.data`. Steps are resolved by
-`_resolve_step()` which checks — in priority order — masks, bound methods, 2D plugins,
-3D plugins, built-in filters, video filters, and stack edits. `ProcessingPipeline`
-handles provenance recording and step sequencing.
+**Processing** transforms the data in `AFMImageStack.data`. Steps are looked up by name in
+one place, `playnano.processing.registry`: `resolve_step()` returns a step's kind (mask,
+filter, video processing, stack edit or clear), its function, and its source (playNano, the
+plugin's package, or a custom step). The pipeline, the CLI and the wizard all use it.
+`ProcessingPipeline` handles provenance recording and step sequencing.
 
 **Analysis** reads from `AFMImageStack` and writes results into
 `AFMImageStack.analysis`. Each analysis module is a self-contained class
@@ -381,7 +382,8 @@ Custom processing functions can be contributed in two ways:
 
 **Directly to playNano** — add the function to the appropriate module in
 `src/playnano/processing/` (`filters.py`, `video_processing.py`, or `mask_generators.py`)
-and register it in the corresponding map (`FILTER_MAP`, `VIDEO_FILTER_MAP`, `MASK_MAP`).
+and register it in the module's `register_*` function, which fills the tables in
+`playnano.processing.registry` (`FILTER_MAP`, `VIDEO_FILTER_MAP`, `MASK_MAP`).
 Decorate it with `@versioned_filter` and include a NumPy-style docstring. This is
 appropriate for general-purpose operations with no additional dependencies.
 

@@ -11,25 +11,23 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.metadata
 import inspect
 import logging
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
 import numpy as np
 
 from playnano.afm_stack import AFMImageStack, masked_variant
 from playnano.errors import ProcessingError, StepParameterError
+from playnano.processing import registry
+from playnano.processing.registry import StepSource
 from playnano.utils.system_info import gather_environment_info
 from playnano.utils.time_utils import utc_now_iso
 
 logger = logging.getLogger(__name__)
-
-# Step types of custom steps (functions given to the pipeline with ``fn=``), and
-# what kind of step each is, for messages and provenance.
-_CUSTOM_KINDS = {"custom": "filter", "custom_video": "video_processing"}
 
 # Video processing steps that move frame content even when the frame size stays
 # the same, so a mask made before them no longer matches the data.
@@ -86,35 +84,6 @@ def _code_sha256(fn: Any) -> str | None:
     return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
-def _get_plugin_version(fn) -> str | None:
-    """
-    Attempt to determine the package version for a plugin function.
-
-    This inspects the module in which `fn` is defined, extracts the top-level
-    package name, and returns its version via importlib.metadata. If any step
-    fails (e.g., module not found, package not installed), returns None.
-
-    Parameters
-    ----------
-    fn : callable
-        The function object for which to infer the package version. Typically
-        a plugin filter or similar user-provided function.
-
-    Returns
-    -------
-    str or None
-        The version string of the package containing `fn`, or None if it cannot
-        be determined.
-    """
-    try:
-        module = inspect.getmodule(fn)
-        if module and hasattr(module, "__name__"):
-            pkg_name = module.__name__.split(".")[0]
-            return importlib.metadata.version(pkg_name)
-    except Exception:
-        return None
-
-
 def _check_step_parameters(
     name: str, step_type: str, fn: Any, kwargs: dict[str, Any]
 ) -> None:
@@ -130,7 +99,7 @@ def _check_step_parameters(
     name : str
         Step name, for the error message.
     step_type : str
-        The step's type, from :meth:`AFMImageStack._resolve_step`.
+        The step's kind, from :func:`playnano.processing.registry.resolve_step`.
     fn : callable or None
         The step's function (None for ``"clear"``).
     kwargs : dict
@@ -238,6 +207,32 @@ def _checked_video_output(out: Any, n_frames: int, step_name: str) -> np.ndarray
     return arr
 
 
+@dataclass(frozen=True)
+class _Step:
+    """
+    A step in a pipeline, looked up when it was added.
+
+    Parameters
+    ----------
+    name : str
+        The step name.
+    params : dict
+        The step's parameters.
+    kind : str
+        The step's kind, from :func:`playnano.processing.registry.resolve_step`.
+    fn : callable or None
+        The step's function; None for ``"clear"``.
+    source : playnano.processing.registry.StepSource
+        Where the step came from.
+    """
+
+    name: str
+    params: dict[str, Any]
+    kind: str
+    fn: Callable | None
+    source: StepSource
+
+
 class ProcessingPipeline:
     """
     Run a sequence of processing steps on an AFMImageStack and record provenance.
@@ -296,11 +291,24 @@ class ProcessingPipeline:
     def __init__(self, stack: AFMImageStack) -> None:
         """Store the stack to process; see the class description."""
         self.stack = stack
-        self.steps: list[tuple[str, dict[str, Any]]] = []
-        # (step type, function) for each step, found when the step is added
-        self._resolved: list[tuple[str, Any]] = []
-        # Custom steps added with fn=: name -> (step type, function)
+        # The steps in order, each looked up when it was added.
+        self._steps: list[_Step] = []
+        # Custom steps added with fn=: name -> (kind, function)
         self._custom_steps: dict[str, tuple[str, Callable]] = {}
+
+    @property
+    def steps(self) -> list[tuple[str, dict[str, Any]]]:
+        """
+        The steps added so far, as ``(name, parameters)`` pairs.
+
+        Returns
+        -------
+        list of tuple
+            A new list each time: add steps with :meth:`add_filter`,
+            :meth:`add_mask`, :meth:`add_video_processing` and
+            :meth:`clear_mask`.
+        """
+        return [(step.name, step.params) for step in self._steps]
 
     def _add_step(self, name: str, kwargs: dict[str, Any]) -> ProcessingPipeline:
         """
@@ -327,13 +335,9 @@ class ProcessingPipeline:
             If the step does not accept one of the parameters, or a required
             parameter is missing (a subclass of :class:`TypeError`).
         """
-        if name in self._custom_steps:
-            step_type, fn = self._custom_steps[name]
-        else:
-            step_type, fn = self.stack._resolve_step(name)
-        _check_step_parameters(name, step_type, fn, kwargs)
-        self.steps.append((name, kwargs))
-        self._resolved.append((step_type, fn))
+        kind, fn, source = registry.resolve_step(name, self._custom_steps)
+        _check_step_parameters(name, kind, fn, kwargs)
+        self._steps.append(_Step(name, kwargs, kind, fn, source))
         return self
 
     def _is_registered(self, name: str) -> bool:
@@ -348,16 +352,15 @@ class ProcessingPipeline:
         Returns
         -------
         bool
-            Whether :meth:`AFMImageStack._resolve_step` recognises the name.
+            Whether :func:`playnano.processing.registry.resolve_step` finds the
+            name without custom steps, or more than one package adds it (see
+            :func:`playnano.processing.registry.clash_message`): a custom step
+            cannot take that name either.
         """
-        try:
-            self.stack._resolve_step(name)
-        except ValueError:
-            return False
-        return True
+        return registry.is_step(name) or registry.clash_message(name) is not None
 
     def _add_custom_step(
-        self, name: str, fn: Callable, kwargs: dict[str, Any], step_type: str
+        self, name: str, fn: Callable, kwargs: dict[str, Any], kind: str
     ) -> ProcessingPipeline:
         """
         Check a custom step and add it to the pipeline.
@@ -370,9 +373,9 @@ class ProcessingPipeline:
             The step's function.
         kwargs : dict
             The step's parameters.
-        step_type : {"custom", "custom_video"}
-            ``"custom"`` for a function applied to each frame,
-            ``"custom_video"`` for one applied to the whole stack.
+        kind : {"filter", "video_processing"}
+            ``"filter"`` for a function applied to each frame,
+            ``"video_processing"`` for one applied to the whole stack.
 
         Returns
         -------
@@ -391,9 +394,7 @@ class ProcessingPipeline:
             If ``fn`` has a parameter called ``fn``, does not accept one of the
             parameters, or a required parameter is missing.
         """
-        adding_method = (
-            "add_filter" if step_type == "custom" else "add_video_processing"
-        )
+        adding_method = "add_filter" if kind == "filter" else "add_video_processing"
         if not callable(fn):
             raise TypeError(
                 f"Custom step '{name}': fn must be a function; got "
@@ -407,7 +408,7 @@ class ProcessingPipeline:
                 "installed plugin); give the custom step another name."
             )
         previously_added = self._custom_steps.get(name)
-        if previously_added is not None and previously_added != (step_type, fn):
+        if previously_added is not None and previously_added != (kind, fn):
             raise ValueError(
                 f"Custom step '{name}' was already added to this pipeline with a "
                 "different function; give this one another name."
@@ -422,10 +423,9 @@ class ProcessingPipeline:
                 f"which {adding_method} uses for the function itself. Rename the "
                 "parameter."
             )
-        _check_step_parameters(name, step_type, fn, kwargs)
-        self._custom_steps[name] = (step_type, fn)
-        self.steps.append((name, kwargs))
-        self._resolved.append((step_type, fn))
+        _check_step_parameters(name, kind, fn, kwargs)
+        self._custom_steps[name] = (kind, fn)
+        self._steps.append(_Step(name, kwargs, kind, fn, registry.CUSTOM_SOURCE))
         return self
 
     def add_mask(
@@ -533,7 +533,7 @@ class ProcessingPipeline:
         """
         if fn is None:
             return self._add_step(filter_name, kwargs)
-        return self._add_custom_step(filter_name, fn, kwargs, "custom")
+        return self._add_custom_step(filter_name, fn, kwargs, "filter")
 
     def add_video_processing(
         self, name: str, fn: Callable, **kwargs
@@ -583,7 +583,7 @@ class ProcessingPipeline:
         frame content without changing the size cannot be detected, so add a new
         mask after it if later filters need one.
         """
-        return self._add_custom_step(name, fn, kwargs, "custom_video")
+        return self._add_custom_step(name, fn, kwargs, "video_processing")
 
     def clear_mask(self) -> ProcessingPipeline:
         """
@@ -640,17 +640,29 @@ class ProcessingPipeline:
         The provenance of each run replaces that of any earlier run:
 
         - ``stack.provenance["processing"]["steps"]``: one record per step, with its
-          index, name, parameters, timestamp, step type, version, function module,
-          the key of its output (``processed_key`` or ``mask_key``) and a summary of
-          the output's shape and dtype. Video processing steps also store their
-          metadata. 2D filter steps store ``masked``: True if a mask was active and
-          the filter's masked version ran, in which case ``masked_function``,
-          ``version`` and ``function_module`` describe that masked version.
-          Custom steps (added with ``fn=``) also store ``source: "custom"``,
-          ``function`` (module and qualified name) and ``code_sha256`` (hash of
-          the function's source, or None).
+          index, name, parameters, timestamp, ``step_type`` (the step's kind:
+          ``"clear"``, ``"mask"``, ``"filter"``, ``"video_processing"`` or
+          ``"stack_edit"``, the same for built-in steps, plugins and custom
+          steps), ``version`` (the function's ``__version__``, or None),
+          ``source`` and ``source_version`` (``"playnano"`` and its version for
+          built-in steps, the installed package and its version for plugins,
+          ``"custom"`` and None for custom steps), function module, the key of
+          its output (``processed_key`` or ``mask_key``) and a summary of the
+          output's shape and dtype. ``source_editable: True`` is added when a
+          plugin's package is installed in editable mode, and a warning is logged once
+          per run, as the recorded version may not match the code. Video
+          processing steps also store their metadata. 2D filter steps store
+          ``masked``: True if a mask was active and the filter's masked version
+          ran, in which case ``masked_function``, ``version`` and
+          ``function_module`` describe that masked version. Custom steps (added
+          with ``fn=``) also store ``function`` (module and qualified name) and
+          ``code_sha256`` (hash of the function's source, or None).
         - ``stack.provenance["processing"]["keys_by_name"]``: step name to the keys
           of its outputs, in order.
+        - ``stack.provenance["processing"]["packages"]``: playNano and every
+          package that supplied a step in the run, with its version, for example
+          ``{"playnano": "0.6.0", "pnanolocz": "0.3.1"}``. Custom steps are not
+          packages; they are listed in ``custom_steps``.
         - ``stack.provenance["processing"]["custom_steps"]``: one entry per custom
           step used in the run (``name``, ``kind``, ``function``, ``version``,
           ``code_sha256``); an empty list if there are none.
@@ -672,29 +684,30 @@ class ProcessingPipeline:
             exception's ``__cause__``.
         """
         before = self._save_stack_state()
-        resolved = self._resolved if len(self._resolved) == len(self.steps) else None
         step_idx, step_name = 0, ""
         try:
             self._reset_to_raw()
             arr = self.stack.processed["raw"].copy()
             self._prepare_environment_and_provenance()
             self._warn_about_custom_steps()
+            self._warn_about_editable_sources()
             mask = None
-            for step_idx, (step_name, kwargs) in enumerate(self.steps, start=1):
+            for step_idx, step in enumerate(self._steps, start=1):
+                step_name = step.name
                 arr, mask = self._run_single_step(
                     step_idx,
                     step_name,
-                    kwargs,
+                    step.params,
                     arr,
                     mask,
-                    resolved=resolved[step_idx - 1] if resolved else None,
+                    resolved=(step.kind, step.fn, step.source),
                 )
         except Exception:
             self._restore_stack_state(before)
             logger.error(
                 "Processing stopped at step %d of %d ('%s'); the stack is unchanged.",
                 step_idx,
-                len(self.steps),
+                len(self._steps),
                 step_name,
             )
             raise
@@ -844,9 +857,7 @@ class ProcessingPipeline:
         """Log one warning naming the custom steps in this pipeline, if any."""
         names = list(
             dict.fromkeys(
-                step_name
-                for step_name, _ in self.steps
-                if step_name in self._custom_steps
+                step.name for step in self._steps if step.source.name == "custom"
             )
         )
         if names:
@@ -859,36 +870,62 @@ class ProcessingPipeline:
                 ", ".join(names),
             )
 
+    def _warn_about_editable_sources(self) -> None:
+        """Log one warning naming packages installed in editable mode, if any."""
+        editable_sources = list(
+            dict.fromkeys(step.source for step in self._steps if step.source.editable)
+        )
+        if editable_sources:
+            logger.warning(
+                "Steps in this pipeline come from packages installed in editable "
+                "mode (%s), so the versions recorded in the provenance may not "
+                "match the code that ran. Install a release for results others "
+                "should reproduce.",
+                ", ".join(
+                    f"{source.name} {source.version}" for source in editable_sources
+                ),
+            )
+
     def _finalise_provenance(self) -> None:
         """
-        Populate `keys_by_name` and `custom_steps` in the processing provenance.
+        Add `keys_by_name`, `packages` and `custom_steps` to the processing provenance.
 
         This method iterates over all recorded steps in
         `stack.provenance["processing"]["steps"]` and builds a dictionary
         mapping each step name to a list of processed or mask keys in order
-        of execution, and a list describing each custom step once.
+        of execution, the packages that supplied steps with their versions, and
+        a list describing each custom step once.
 
         Side Effects
         ------------
         - Modifies `stack.provenance["processing"]["keys_by_name"]`.
+        - Modifies `stack.provenance["processing"]["packages"]`.
         - Modifies `stack.provenance["processing"]["custom_steps"]`.
         """
         processing_provenance = self.stack.provenance["processing"]
         keys_by_name: dict[str, list[str]] = defaultdict(list)
+        # playNano runs every pipeline, so it is listed even if every step is a plugin.
+        playnano = registry.playnano_source()
+        packages: dict[str, str | None] = {playnano.name: playnano.version}
         custom_steps: dict[str, dict[str, Any]] = {}
         for step_record in processing_provenance["steps"]:
             name = step_record["name"]
             if key := step_record.get("processed_key") or step_record.get("mask_key"):
                 keys_by_name[name].append(key)
-            if step_record.get("source") == "custom" and name not in custom_steps:
-                custom_steps[name] = {
-                    "name": name,
-                    "kind": _CUSTOM_KINDS[step_record["step_type"]],
-                    "function": step_record["function"],
-                    "version": step_record["version"],
-                    "code_sha256": step_record["code_sha256"],
-                }
+            source = step_record.get("source")
+            if source == "custom":
+                if name not in custom_steps:
+                    custom_steps[name] = {
+                        "name": name,
+                        "kind": step_record["step_type"],
+                        "function": step_record["function"],
+                        "version": step_record["version"],
+                        "code_sha256": step_record["code_sha256"],
+                    }
+            elif source is not None:
+                packages.setdefault(source, step_record.get("source_version"))
         processing_provenance["keys_by_name"] = dict(keys_by_name)
+        processing_provenance["packages"] = packages
         processing_provenance["custom_steps"] = list(custom_steps.values())
 
     # -------------------------------------------------------------------------
@@ -902,7 +939,7 @@ class ProcessingPipeline:
         kwargs: dict[str, Any],
         arr: np.ndarray,
         mask: Optional[np.ndarray],
-        resolved: Optional[tuple[str, Any]] = None,
+        resolved: Optional[tuple[str, Any, StepSource]] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """
         Execute a single pipeline step based on its resolved type.
@@ -919,9 +956,9 @@ class ProcessingPipeline:
             Current working array.
         mask : np.ndarray or None
             Current mask array or None.
-        resolved : tuple of (str, callable), optional
-            The step's type and function, found when it was added. Looked up again
-            if not given.
+        resolved : tuple of (str, callable, StepSource), optional
+            The step's kind, function and source, found when it was added. Looked
+            up again if not given.
 
         Returns
         -------
@@ -937,7 +974,8 @@ class ProcessingPipeline:
 
         Notes
         -----
-        - Resolves the step type using `stack._resolve_step`.
+        - Resolves the step with :func:`playnano.processing.registry.resolve_step`
+          if ``resolved`` is not given.
         - Logs execution start and provenance information.
         - Delegates execution to specialized `_handle_*` functions based on type.
         """
@@ -946,12 +984,12 @@ class ProcessingPipeline:
 
         if resolved is None:
             resolved = self._resolve_step_with_logging(step_idx, step_name)
-        step_type, fn = resolved
+        step_type, fn, source = resolved
         step_record["step_type"] = step_type
-        step_record["version"] = self._get_step_version(fn, step_type)
+        step_record["version"] = self._get_step_version(fn)
+        step_record.update(source.as_record())
         step_record["function_module"] = getattr(fn, "__module__", None)
-        if step_type in _CUSTOM_KINDS:
-            step_record["source"] = "custom"
+        if source.name == "custom":
             step_record["function"] = _function_name(fn)
             step_record["code_sha256"] = _code_sha256(fn)
 
@@ -974,11 +1012,11 @@ class ProcessingPipeline:
             return self._handle_mask_step(
                 step_idx, step_name, fn, arr, mask, step_record
             )
-        elif step_type in {"filter", "plugin", "custom"}:
+        elif step_type == "filter":
             return self._handle_filter_step(
                 step_idx, step_name, fn, arr, mask, step_record, kwargs
             )
-        elif step_type in {"video_filter", "video_plugin", "custom_video"}:
+        elif step_type == "video_processing":
             return self._handle_video_filter_step(
                 step_idx, step_name, fn, arr, mask, step_record, kwargs
             )
@@ -1016,17 +1054,11 @@ class ProcessingPipeline:
             "timestamp": utc_now_iso(),
         }
 
-    def _resolve_step_with_logging(self, step_idx: int, step_name: str):
+    def _resolve_step_with_logging(
+        self, step_idx: int, step_name: str
+    ) -> tuple[str, Any, StepSource]:
         """
-        Resolve a processing step to its type and callable, with error logging.
-
-        This method attempts to determine what kind of processing step is
-        requested (mask, filter, plugin, video filter, video plugin, stack edit,
-        or a custom step added to this pipeline), and returns the step type along
-        with a callable implementing it.
-
-        If the step cannot be resolved, the original exception is logged and
-        re-raised, preserving its type.
+        Look up a step with the registry, logging the error if it fails.
 
         Parameters
         ----------
@@ -1037,48 +1069,42 @@ class ProcessingPipeline:
 
         Returns
         -------
-        tuple[str, callable | None]
-            - step type: one of "clear", "mask", "plugin", "filter",
-            "video_plugin", "video_filter", "stack_edit", "custom",
-            "custom_video"
-            - callable implementing the step, or None if step_type == "clear"
+        tuple
+            The step's kind, function (None for ``"clear"``) and source, from
+            :func:`playnano.processing.registry.resolve_step` with this
+            pipeline's custom steps.
 
         Raises
         ------
         ValueError
-            If the step name is not recognized among masks, filters, plugins,
-            video filters, video plugins, stack edits or custom steps.
+            If the step name is not recognised.
         """
-        if step_name in self._custom_steps:
-            return self._custom_steps[step_name]
         try:
-            return self.stack._resolve_step(step_name)
+            return registry.resolve_step(step_name, self._custom_steps)
         except Exception as e:
-            # Log the failure for debugging
             logger.error(f"Failed to resolve step {step_idx}: {step_name}: {e}")
-            # Re-raise the original exception so that its type is preserved
             raise
 
-    def _get_step_version(self, fn, step_type: str) -> Optional[str]:
+    def _get_step_version(self, fn) -> Optional[str]:
         """
-        Get the version of a step function or plugin.
+        Return the version of a step's function.
+
+        The same rule applies to built-in steps, plugins and custom steps; the
+        version of the package that supplied the step is recorded separately as
+        ``source_version``.
 
         Parameters
         ----------
-        fn : callable
+        fn : callable or None
             Step function.
-        step_type : str
-            Step type ('plugin' triggers special lookup).
 
         Returns
         -------
         str or None
-            Version string if available.
+            The function's ``__version__`` (set by
+            :func:`~playnano.utils.decorators.versioned_filter`), or None.
         """
-        version = getattr(fn, "__version__", None)
-        if version is None and step_type in {"plugin", "video_plugin"}:
-            version = _get_plugin_version(fn)
-        return version
+        return getattr(fn, "__version__", None)
 
     # -------------------------------------------------------------------------
     # Step handlers (all with detailed docstrings)
@@ -1223,7 +1249,7 @@ class ProcessingPipeline:
         kwargs: dict[str, Any],
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """
-        Execute a 'filter', 'plugin' or 'custom' step.
+        Execute a 'filter' step: built in, plugin or custom.
 
         Parameters
         ----------
@@ -1253,7 +1279,7 @@ class ProcessingPipeline:
         step_record["masked"] = masked_fn is not None
         if masked_fn is not None:
             step_record["masked_function"] = getattr(masked_fn, "__name__", None)
-            step_record["version"] = self._get_step_version(masked_fn, "filter")
+            step_record["version"] = self._get_step_version(masked_fn)
             step_record["function_module"] = getattr(masked_fn, "__module__", None)
         if masked_fn is None:
             self._warn_missing_frame_metadata(step_name, fn)
@@ -1280,7 +1306,7 @@ class ProcessingPipeline:
         kwargs: dict[str, Any],
     ) -> Tuple[np.ndarray, Optional[dict]]:
         """
-        Execute 'video_filter', 'video_plugin' or 'custom_video' steps.
+        Execute a 'video_processing' step: built in, plugin or custom.
 
         This function runs filters that apply to and return a 3D numpy array and
         creates a new array for all frames. If the step changes the frame size,
@@ -1403,7 +1429,7 @@ class ProcessingPipeline:
                     f"got {type(indices_to_drop).__name__}"
                 )
             delegated_to = "drop_frames"
-            drop_fn = self.stack._resolve_step(delegated_to)[1]
+            drop_fn = registry.STACK_EDIT_MAP[delegated_to]
             new_arr = self.stack._execute_stack_edit_step(
                 drop_fn, arr, indices_to_drop=indices_to_drop
             )

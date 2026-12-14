@@ -38,6 +38,7 @@ API Reference
    playnano.processing.mask_generators
    playnano.processing.masked_filters
    playnano.processing.pipeline
+   playnano.processing.registry
    playnano.processing.stack_edit
    playnano.processing.video_processing
 

@@ -17,6 +17,7 @@ from playnano.afm_stack import AFMImageStack
 from playnano.gui import main
 from playnano.gui.widgets.viewer import ViewerWidget
 from playnano.gui.window import MainWindow
+from playnano.processing import registry
 from playnano.utils.colormaps import DEFAULT_CMAP
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ def main_window(qtbot):
 
 
 @patch("playnano.gui.window.AFMImageStack.load_data")
-def test_mainwindow_loads_and_interacts(mock_load_data, qtbot):
+def test_mainwindow_loads_and_interacts(mock_load_data, qtbot, monkeypatch):
     """Test that the MainWindow loads and interacts correctly."""
 
     # Mock AFMImageStack
@@ -48,9 +49,17 @@ def test_mainwindow_loads_and_interacts(mock_load_data, qtbot):
 
     dummy_filter.__version__ = "0.0.1"
 
-    # Add mock _resolve_step to simulate pipeline step resolution
+    # Every step is looked up as dummy_filter
+    monkeypatch.setattr(
+        registry,
+        "resolve_step",
+        lambda name, custom=None: (
+            "filter",
+            dummy_filter,
+            registry.StepSource("playnano", "0.0.1"),
+        ),
+    )
     mock_stack = MagicMock(spec=["data", "width", "height"])
-    mock_stack._resolve_step = MagicMock(return_value=("filter", dummy_filter))
     mock_stack._execute_filter_step = MagicMock(
         side_effect=lambda fn, arr, mask, name, **kwargs: fn(arr, **kwargs)
     )

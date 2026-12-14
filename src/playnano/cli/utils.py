@@ -20,28 +20,9 @@ import numpy as np
 import yaml
 
 from playnano.analysis import BUILTIN_ANALYSIS_MODULES
-from playnano.processing.filters import register_filters
-from playnano.processing.mask_generators import register_masking
-from playnano.processing.masked_filters import register_mask_filters
-from playnano.processing.stack_edit import register_stack_edit_processing
-from playnano.processing.video_processing import register_video_processing
+from playnano.processing import registry
 
-# Built-in filters and mask dictionaries
-FILTER_MAP = register_filters()
-MASK_MAP = register_masking()
-MASK_FILTERS_MAP = register_mask_filters()
-VIDEO_FILTER_MAP = register_video_processing()
-STACK_EDIT_MAP = register_stack_edit_processing()
-
-# Names of all entry-point plugins (if any third-party filters are installed)
-_PLUGIN_ENTRYPOINTS = {
-    ep.name: ep for ep in metadata.entry_points(group="playnano.filters")
-}
-_VIDEO_PLUGIN_ENTRYPOINTS = {
-    ep.name: ep for ep in metadata.entry_points(group="playnano.video_processing")
-}
-
-# Names of all entry-point plugins (if any third-party filters are installed)
+# Analysis modules added by installed packages
 _ANALYSIS_PLUGIN_ENTRYPOINTS = {
     ep.name: ep for ep in metadata.entry_points(group="playnano.analysis")
 }
@@ -77,20 +58,39 @@ def is_valid_step(name: str) -> bool:
     Returns
     -------
     bool
-        True for ``"clear"``, built-in filters, masks, video filters and stack
-        edits, and plugins registered under ``playnano.filters`` or
-        ``playnano.video_processing``. Masked filters are not steps of their
-        own: they are used automatically when a mask is set.
+        True for ``"clear"``, built-in filters, masks, video processing steps
+        and stack edits, and plugins registered under ``playnano.filters`` or
+        ``playnano.video_processing`` (see
+        :mod:`playnano.processing.registry`). Masked filters are not steps of
+        their own: they are used automatically when a mask is set. False for a
+        name that more than one package adds.
     """
-    return (
-        name == "clear"
-        or name in FILTER_MAP
-        or name in MASK_MAP
-        or name in _PLUGIN_ENTRYPOINTS
-        or name in _VIDEO_PLUGIN_ENTRYPOINTS
-        or name in VIDEO_FILTER_MAP
-        or name in STACK_EDIT_MAP
-    )
+    return registry.is_step(name)
+
+
+def check_processing_step(name: str) -> bool:
+    """
+    Check whether a name is a processing step, saying why if packages clash on it.
+
+    Parameters
+    ----------
+    name : str
+        Step name.
+
+    Returns
+    -------
+    bool
+        As :func:`is_valid_step`.
+
+    Raises
+    ------
+    ValueError
+        If more than one package adds a step with that name; the message names
+        the packages (see :func:`playnano.processing.registry.clash_message`).
+    """
+    if (message := registry.clash_message(name)) is not None:
+        raise ValueError(message)
+    return is_valid_step(name)
 
 
 def is_valid_analysis_step(name: str) -> bool:
@@ -297,7 +297,7 @@ def parse_processing_string(processing_str: str) -> list[tuple[str, dict[str, ob
     [('drop_frames', {'indices_to_drop': [0, 1]})]
     """
     return _parse_step_string(
-        processing_str, is_valid_step, "Unknown processing step", "step"
+        processing_str, check_processing_step, "Unknown processing step", "step"
     )
 
 
@@ -370,7 +370,7 @@ def parse_processing_file(path: str) -> list[tuple[str, dict[str, object]]]:
                 "Each entry under 'filters' must be a dict containing 'name'"
             )  # noqa
         step_name = entry["name"]
-        if not is_valid_step(step_name):
+        if not check_processing_step(step_name):
             raise ValueError(
                 f"Unknown processing step in processing file: '{step_name}'"
             )
@@ -782,31 +782,30 @@ def _prompt_and_cast(name, typ, default):
     return _cast_input(val_str, typ, default)
 
 
-def _get_processing_callable(step_name: str):
+def _get_processing_callable(step_name: str) -> Callable:
     """
-    Return a processing callable filter, mask generator, or mask filter.
+    Return a processing step's function, built in or from a plugin.
 
-    These are from built-ins or plugins.
+    Parameters
+    ----------
+    step_name : str
+        Step name.
+
+    Returns
+    -------
+    callable
+        The step's function, from
+        :func:`playnano.processing.registry.resolve_step`.
+
+    Raises
+    ------
+    ValueError
+        If no step has that name, or it is ``"clear"`` (which has no function).
     """
-    try:
-        if step_name in FILTER_MAP:
-            return FILTER_MAP[step_name]
-        if step_name in MASK_MAP:
-            return MASK_MAP[step_name]
-        if step_name in MASK_FILTERS_MAP:
-            return MASK_FILTERS_MAP[step_name]
-        if step_name in VIDEO_FILTER_MAP:
-            return VIDEO_FILTER_MAP[step_name]
-        if step_name in STACK_EDIT_MAP:
-            return STACK_EDIT_MAP[step_name]
-        if step_name in _PLUGIN_ENTRYPOINTS:
-            return _PLUGIN_ENTRYPOINTS[step_name].load()
-        if step_name in _VIDEO_PLUGIN_ENTRYPOINTS:
-            return _VIDEO_PLUGIN_ENTRYPOINTS[step_name].load()
-        raise ValueError(f"Processing step '{step_name}' not found")
-    except Exception as e:
-        logger.exception(f"Failed to load processing step '{step_name}': {e}")
-        raise
+    step_function = registry.resolve_step(step_name)[1]
+    if step_function is None:
+        raise ValueError(f"Step '{step_name}' has no parameters to ask for.")
+    return step_function
 
 
 def get_processing_step_type(step_name: str) -> str:
@@ -821,25 +820,22 @@ def get_processing_step_type(step_name: str) -> str:
     Returns
     -------
     str
-        ``"filter"``, ``"mask generator"``, ``"mask filter"``,
-        ``"plugin filter"``, ``"video plugin"``, ``"video filter"``,
-        ``"stack edit"`` or ``"unknown"``.
+        The kind from :func:`playnano.processing.registry.resolve_step` in
+        words: ``"clear"``, ``"mask"``, ``"filter"``, ``"video processing"`` or
+        ``"stack edit"``; ``"unknown"`` if no step has that name, or more than one
+        package adds it.
+
+    Raises
+    ------
+    ImportError
+        If the step is a plugin that cannot be loaded; the message names its
+        package and suggests reinstalling it.
     """
-    if step_name in FILTER_MAP:
-        return "filter"
-    if step_name in MASK_MAP:
-        return "mask generator"
-    if step_name in MASK_FILTERS_MAP:
-        return "mask filter"
-    if step_name in _PLUGIN_ENTRYPOINTS:
-        return "plugin filter"
-    if step_name in _VIDEO_PLUGIN_ENTRYPOINTS:
-        return "video plugin"
-    if step_name in VIDEO_FILTER_MAP:
-        return "video filter"
-    if step_name in STACK_EDIT_MAP:
-        return "stack edit"
-    return "unknown"
+    try:
+        kind = registry.resolve_step(step_name)[0]
+    except ValueError:
+        return "unknown"
+    return kind.replace("_", " ")
 
 
 def ask_for_processing_params(step_name: str) -> dict[str, Any]:

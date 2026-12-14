@@ -22,10 +22,8 @@ from skimage.measure import label, regionprops
 from skimage.morphology import disk, opening, remove_small_holes
 
 from playnano.analysis.base import AnalysisModule
-from playnano.processing.mask_generators import register_masking
+from playnano.processing import registry
 from playnano.utils.param_utils import param_conditions
-
-MASK_MAP = register_masking()
 
 
 class FeatureDetectionModule(AnalysisModule):
@@ -150,12 +148,12 @@ class FeatureDetectionModule(AnalysisModule):
 
         # Resolve mask_fn if it's a registered string
         if isinstance(mask_fn, str):
-            if mask_fn not in MASK_MAP:
+            if mask_fn not in registry.MASK_MAP:
                 raise ValueError(
                     f"mask_fn '{mask_fn}' is not a known registered mask. "
-                    f"Available: {list(MASK_MAP.keys())}"
+                    f"Available: {list(registry.MASK_MAP.keys())}"
                 )
-            mask_fn = MASK_MAP[mask_fn]
+            mask_fn = registry.MASK_MAP[mask_fn]
 
         # Compute mask frame-by-frame
         mask_arr = np.zeros_like(data, dtype=bool)

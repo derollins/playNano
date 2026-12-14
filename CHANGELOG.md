@@ -53,6 +53,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `drop_frame_range` (#155).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
+- **One registry of processing steps, `playnano.processing.registry`.** The pipeline, the CLI, the wizard and
+  `feature_detection` now look steps up in one place instead of three. `resolve_step(name)` returns the step's kind,
+  its function and where it came from; `step_names()` lists every step. The tables of built-in steps moved there;
+  `from playnano.afm_stack import FILTER_MAP` (and the other tables) still works. Installed plugins are read once per
+  session. A plugin with the name of a built-in step, or two packages adding steps with the same name, give a
+  warning naming the packages; using that step name stops with an error (in the CLI and the wizard as soon as the
+  step is given), the name is left out of the list of steps, and all other steps still work. A plugin that cannot be
+  loaded names its package and suggests reinstalling it (#160).
+- **Every step record says where the step came from.** Each record in `provenance["processing"]["steps"]` has `source`
+  and `source_version`: `"playnano"` and playNano's version for built-in steps, the installed package and its version
+  for plugins (its top-level module if the plugin has no package), and `"custom"` with no version for custom steps.
+  Steps from a plugin installed in editable mode (`pip install -e`) also have `"source_editable": true`, and a warning
+  each run says their recorded version may not match the code. `provenance["processing"]["packages"]` lists playNano and
+  every package that supplied a step, with its version, for example `{"playnano": "0.6.0", "pnanolocz": "0.3.1"}`: what
+  is needed to reproduce the run (#160).
 
 ### Deprecated
 
@@ -63,6 +78,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The step tables in `playnano.cli.utils` (`FILTER_MAP`, `MASK_MAP` and the others) and
+  `playnano.analysis.modules.feature_detection.MASK_MAP`.** Import the tables from `playnano.processing.registry`
+  (#160).
 - **`AFMImageStack.apply`**, deprecated in 0.5.5. Use `ProcessingPipeline`, which records provenance:
   `stack.apply(["remove_plane"])` becomes `ProcessingPipeline(stack).add_filter("remove_plane").run()`. Results
   are stored under `stack.processed["step_1_remove_plane"]`, not `stack.processed["remove_plane"]` (#148).
@@ -131,6 +149,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`step_type` in step records now says what a step does, not where it came from.** It is one of `"mask"`,
+  `"filter"`, `"video_processing"`, `"stack_edit"` and `"clear"`. Plugins and custom steps have the kind of step they
+  are: `"plugin"` and `"custom"` are now `"filter"`, and `"video_filter"`, `"video_plugin"` and `"custom_video"` are
+  now `"video_processing"`. Where the step came from is in the new `source` field. A plugin's `version` is now its
+  function's `__version__` (or `null`), as for built-in steps; the package version that used to fill it is in
+  `source_version`. Code that reads `step_type` to find plugins should read `source` instead (#160).
+- **`AFMImageStack._resolve_step` now calls `playnano.processing.registry.resolve_step`** and returns the kind (as
+  above) and function. Tests that replaced `playnano.afm_stack.FILTER_MAP` (or another table) with `patch` no longer
+  change which steps are found; patch `playnano.processing.registry.FILTER_MAP` or add a custom step with
+  `add_filter(name, fn=...)` instead. `ProcessingPipeline` no longer calls `stack._resolve_step`, so replacing it
+  on a stack no longer changes which steps a pipeline finds. The wizard's `add` command names a step's kind in the
+  same words (#160).
+- **`ProcessingPipeline.steps` is now read-only.** It gives a new list of `(name, parameters)` pairs each time, so
+  changing that list no longer changes the pipeline; add steps with `add_filter`, `add_mask`,
+  `add_video_processing` and `clear_mask`, and make a new pipeline to change them (#160).
 - **The GUI is now optional: install it with `python -m pip install "playnano[gui]"`.** PySide6, the GUI's toolkit and
   by far the largest dependency, moved from the required dependencies to a `gui` extra, so `pip install playnano`
   installs everything except `playnano play`: scripts, the `process`, `analyze` and `wizard` commands, clusters, CI
