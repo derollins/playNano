@@ -403,7 +403,7 @@ def resolve_step(
     ----------
     name : str
         The step name, for example ``"remove_plane"``.
-    custom : mapping, optional
+    custom : dict, optional
         A pipeline's custom steps (added with ``fn=``): step name to
         ``(kind, function)``.
 
