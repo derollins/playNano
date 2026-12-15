@@ -15,7 +15,7 @@ from playnano.analysis.base import AnalysisModule
 from playnano.analysis.modules import feature_detection, x_means_clustering
 from playnano.analysis.modules.count_nonzero import CountNonzeroModule
 from playnano.analysis.modules.dbscan_clustering import DBSCANClusteringModule
-from playnano.analysis.modules.feature_detection import MASK_MAP, FeatureDetectionModule
+from playnano.analysis.modules.feature_detection import FeatureDetectionModule
 from playnano.analysis.modules.k_means_clustering import KMeansClusteringModule
 from playnano.analysis.modules.log_blob_detection import LoGBlobDetectionModule
 from playnano.analysis.modules.particle_region_extraction import (
@@ -34,6 +34,7 @@ from playnano.analysis.modules.particle_region_media_export import (
 from playnano.analysis.modules.particle_tracking import ParticleTrackingModule
 from playnano.analysis.modules.tracked_particle_boundary_size import BoundarySizeModule
 from playnano.analysis.modules.x_means_clustering import XMeansClusteringModule
+from playnano.processing import registry
 
 # ==============================================================================
 # Abstract base class
@@ -202,8 +203,8 @@ def test_run_resolves_registered_mask_string(monkeypatch):
     def dummy_mask(frame):
         return np.ones_like(frame, dtype=bool)
 
-    # Patch MASK_MAP to include dummy mask
-    monkeypatch.setitem(MASK_MAP, registered_key, dummy_mask)
+    # Add the dummy mask to the registry's masks
+    monkeypatch.setitem(registry.MASK_MAP, registered_key, dummy_mask)
 
     # Run module, disable remove_edge to allow small frame region
     result = fd.run(stack, mask_fn=registered_key, remove_edge=False, min_size=1)

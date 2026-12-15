@@ -7,35 +7,39 @@ from unittest.mock import MagicMock, Mock, patch
 import numpy as np
 import pytest
 
-from playnano import afm_stack
 from playnano.afm_stack import AFMImageStack
 from playnano.errors import ProcessingError
-from playnano.processing.pipeline import ProcessingPipeline, _get_plugin_version
+from playnano.processing import registry
+from playnano.processing.pipeline import ProcessingPipeline
 
-
-def test_get_plugin_version_missing_module(monkeypatch):
-    """Test that _get_plugin_version returns None for missing module."""
-
-    def fn():
-        pass
-
-    fn.__module__ = "nonexistent_pkg.submodule"
-    assert _get_plugin_version(fn) is None
-
-
-def test_get_plugin_version_no_module():
-    """Test that _get_plugin_version returns None when __module__ is None."""
-
-    def fn():
-        pass
-
-    # force inspect.getmodule to return None
-    fn.__module__ = None
-    assert _get_plugin_version(fn) is None
+# The source recorded for steps found by ``fake_resolve_step``.
+FAKE_SOURCE = registry.StepSource("playnano", "0.0.test")
 
 
 @pytest.fixture
-def toy_stack():
+def fake_resolve_step(monkeypatch):
+    """
+    Return a mock that stands in for the registry's step lookup.
+
+    Set its ``return_value`` or ``side_effect`` to ``(kind, function)``; the
+    pipeline gets that with :data:`FAKE_SOURCE` as the source. Custom steps added
+    with ``fn=`` are still found.
+    """
+    lookup = MagicMock(return_value=("filter", lambda frame, **kwargs: frame))
+    real_resolve_step = registry.resolve_step
+
+    def resolve_step(name, custom=None):
+        if custom and name in custom:
+            return real_resolve_step(name, custom)
+        kind, function = lookup(name)
+        return kind, function, FAKE_SOURCE
+
+    monkeypatch.setattr(registry, "resolve_step", resolve_step)
+    return lookup
+
+
+@pytest.fixture
+def toy_stack(fake_resolve_step):
     """Create a small dummy AFMImageStack with mock internals."""
     data = np.ones((3, 4, 4), dtype=float)  # 3 frames of 4x4 pixels
     with tempfile.TemporaryDirectory() as tmpdirname:
@@ -44,8 +48,7 @@ def toy_stack():
         stack = AFMImageStack(data.copy(), 1.0, "h", temp_path, [{}] * data.shape[0])
         stack.processed = {}
 
-    # Patch resolution and execution methods
-    stack._resolve_step = MagicMock(return_value=("filter", lambda frame, **k: frame))
+    # Patch execution methods; steps are looked up by fake_resolve_step
     stack._execute_mask_step = MagicMock()
     stack._execute_filter_step = MagicMock()
 
@@ -70,9 +73,9 @@ def test_clear_mask_adds_clear_step(toy_stack):
     assert pipe.steps == [("clear", {})]
 
 
-def test_run_stores_raw_if_not_present(toy_stack):
+def test_run_stores_raw_if_not_present(toy_stack, fake_resolve_step):
     """Test that run() snapshots raw data if not already done."""
-    toy_stack._resolve_step.return_value = ("filter", lambda *a, **k: a[0])
+    fake_resolve_step.return_value = ("filter", lambda *a, **k: a[0])
     toy_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: arr + 1
     )
@@ -83,9 +86,9 @@ def test_run_stores_raw_if_not_present(toy_stack):
     np.testing.assert_array_equal(toy_stack.processed["raw"], np.ones((3, 4, 4)))
 
 
-def test_run_updates_stack_data(toy_stack):
+def test_run_updates_stack_data(toy_stack, fake_resolve_step):
     """Test that run() updates the stack's data with the final result."""
-    toy_stack._resolve_step.return_value = ("filter", lambda *a, **k: a[0])
+    fake_resolve_step.return_value = ("filter", lambda *a, **k: a[0])
     toy_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: arr * 2
     )
@@ -96,9 +99,9 @@ def test_run_updates_stack_data(toy_stack):
     np.testing.assert_array_equal(toy_stack.data, np.ones((3, 4, 4)) * 2)
 
 
-def test_run_applies_mask_and_filter(toy_stack):
+def test_run_applies_mask_and_filter(toy_stack, fake_resolve_step):
     """Test that run() applies both mask and filter steps correctly."""
-    toy_stack._resolve_step.side_effect = [("mask", "mask_fn"), ("filter", "filter_fn")]
+    fake_resolve_step.side_effect = [("mask", "mask_fn"), ("filter", "filter_fn")]
 
     toy_stack._execute_mask_step.return_value = np.ones((3, 4, 4), dtype=bool)
     toy_stack._execute_filter_step.side_effect = (
@@ -123,12 +126,12 @@ def test_run_applies_mask_and_filter(toy_stack):
     np.testing.assert_array_equal(result, np.ones((3, 4, 4)) + 10)
 
 
-def test_run_applies_3D_filter_and_plugin(toy_stack, monkeypatch):
+def test_run_applies_3D_filter_and_plugin(toy_stack, monkeypatch, fake_resolve_step):
     """Test that run() applies 3D video_filter and video_plugin steps."""
-    # Arrange: resolve first as video_filter, then as video_plugin
-    toy_stack._resolve_step.side_effect = [
-        ("video_filter", "video_filter_fn"),
-        ("video_plugin", "video_plugin_fn"),
+    # Arrange: two video processing steps (built in and plugin are the same kind)
+    fake_resolve_step.side_effect = [
+        ("video_processing", "video_filter_fn"),
+        ("video_processing", "video_plugin_fn"),
     ]
 
     # Each 3D step will add +10 to the whole stack → total +20
@@ -148,7 +151,7 @@ def test_run_applies_3D_filter_and_plugin(toy_stack, monkeypatch):
 
     # Act
     pipe = ProcessingPipeline(toy_stack)
-    pipe.add_filter("video_filter_step")  # name is arbitrary; _resolve_step is mocked
+    pipe.add_filter("video_filter_step")  # name is arbitrary; the lookup is faked
     pipe.add_filter("video_plugin_step")
     result = pipe.run()
 
@@ -193,7 +196,9 @@ def test_run_single_step_stack_edit(monkeypatch, tmp_path):
     # Force resolution to a stack_edit step with a dummy callable
     dummy_edit_fn = object()  # we only pass it through; not called here
     monkeypatch.setattr(
-        stack, "_resolve_step", lambda name: ("stack_edit", dummy_edit_fn)
+        registry,
+        "resolve_step",
+        lambda name, custom=None: ("stack_edit", dummy_edit_fn, FAKE_SOURCE),
     )
 
     # Prepare a fake handler return (what the handler would produce)
@@ -241,20 +246,20 @@ def test_run_single_step_unrecognized_step_type_raises(monkeypatch, tmp_path):
 
     # Force unrecognized step_type
     monkeypatch.setattr(
-        stack, "_resolve_step", lambda name: ("weird_step_type", lambda *a, **k: None)
+        registry,
+        "resolve_step",
+        lambda name, custom=None: ("weird", lambda *a, **k: None, FAKE_SOURCE),
     )
 
-    with pytest.raises(
-        ProcessingError, match="Unrecognized step type 'weird_step_type'"
-    ):
+    with pytest.raises(ProcessingError, match="Unrecognized step type 'weird'"):
         pipe._run_single_step(
             step_idx=step_idx, step_name=step_name, arr=arr, kwargs={}, mask=mask
         )
 
 
-def test_clear_mask_resets_mask(toy_stack):
+def test_clear_mask_resets_mask(toy_stack, fake_resolve_step):
     """Test that clear_mask resets the current mask to None."""
-    toy_stack._resolve_step.side_effect = [
+    fake_resolve_step.side_effect = [
         ("mask", "mask_fn"),
         ("clear", None),
         ("filter", "filter_fn"),
@@ -273,9 +278,9 @@ def test_clear_mask_resets_mask(toy_stack):
     assert result[0, 0, 0] == 3  # 1 (original) + 2 (filter)
 
 
-def test_multiple_filters_chain(toy_stack):
+def test_multiple_filters_chain(toy_stack, fake_resolve_step):
     """Test that multiple filter steps are applied in sequence."""
-    toy_stack._resolve_step.side_effect = [("filter", "f1"), ("filter", "f2")]
+    fake_resolve_step.side_effect = [("filter", "f1"), ("filter", "f2")]
 
     first_out = np.ones((3, 4, 4)) * 2
     second_out = np.ones((3, 4, 4)) * 4
@@ -300,10 +305,10 @@ def test_pipeline_preserves_step_order(toy_stack):
     assert pipe.steps == expected_steps
 
 
-def test_run_does_not_override_raw_if_present(toy_stack):
+def test_run_does_not_override_raw_if_present(toy_stack, fake_resolve_step):
     """Test that run() does not override 'raw' if it already exists."""
     toy_stack.processed["raw"] = np.zeros((3, 4, 4))
-    toy_stack._resolve_step.return_value = ("filter", "f")
+    fake_resolve_step.return_value = ("filter", "f")
     toy_stack._execute_filter_step.side_effect = lambda *args, **kwargs: toy_stack.data
 
     pipe = ProcessingPipeline(toy_stack).add_filter("noop")
@@ -333,7 +338,7 @@ def test_pipeline_invalid_step_raises():
         pipeline.add_filter("nonexistent_filter")  # fails when added, not at run
 
 
-def test_pipeline_combines_multiple_masks():
+def test_pipeline_combines_multiple_masks(fake_resolve_step):
     """Test that pipeline combines masks without clear."""
     # Create dummy 3D data: 2 frames of 4x4
     data = np.zeros((2, 4, 4), dtype=bool)
@@ -362,7 +367,7 @@ def test_pipeline_combines_multiple_masks():
         """Return 'mask' type and dummy function for both mask steps."""
         return ("mask", lambda d, **kwargs: mask1 if name == "mask1" else mask2)
 
-    stack._resolve_step.side_effect = resolve_step_mock
+    fake_resolve_step.side_effect = resolve_step_mock
     stack._execute_mask_step.side_effect = lambda fn, d, **kwargs: fn(d, **kwargs)
 
     # Create pipeline and add two mask steps
@@ -385,7 +390,7 @@ def test_pipeline_combines_multiple_masks():
     assert "mask2" in combined_key
 
 
-def test_mask_overlay_fallback_name_without_error():
+def test_mask_overlay_fallback_name_without_error(fake_resolve_step):
     """Test that if no previous mask is found when overlaying 'overlay' is used."""
     data = np.zeros((2, 4, 4), dtype=bool)
 
@@ -413,7 +418,7 @@ def test_mask_overlay_fallback_name_without_error():
         """Mock resolve step."""
         return ("mask", lambda d, **kwargs: mask1 if name == "mask1" else mask2)
 
-    stack._resolve_step.side_effect = resolve_step_mock
+    fake_resolve_step.side_effect = resolve_step_mock
     stack._execute_mask_step.side_effect = lambda fn, d, **kwargs: fn(d, **kwargs)
 
     pipeline = ProcessingPipeline(stack)
@@ -428,7 +433,7 @@ def test_mask_overlay_fallback_name_without_error():
     assert "overlay" in mask_key or "mask2" in mask_key
 
 
-def test_mask_overlay_raises_value_error_if_previous_mask_missing():
+def test_mask_overlay_raises_value_error_if_previous_mask_missing(fake_resolve_step):
     """Test that an value error is raised if previous mask isn't found."""
     data = np.zeros((2, 4, 4), dtype=bool)
 
@@ -455,7 +460,7 @@ def test_mask_overlay_raises_value_error_if_previous_mask_missing():
         """Mock resolve steps."""
         return ("mask", lambda d, **kwargs: mask1 if name == "mask1" else mask2)
 
-    stack._resolve_step.side_effect = resolve_step_mock
+    fake_resolve_step.side_effect = resolve_step_mock
     stack._execute_mask_step.side_effect = lambda fn, d, **kwargs: fn(d, **kwargs)
 
     pipeline = ProcessingPipeline(stack)
@@ -486,14 +491,14 @@ def mock_stack():
     return stack
 
 
-def test_stack_provenance_processing_steps_recorded(mock_stack):
+def test_stack_provenance_processing_steps_recorded(mock_stack, fake_resolve_step):
     """Test that processing history records filter name and snapshot key."""
 
     def dummy_filter(data, **kwargs):
         """Dummies a filter."""
         return data + 1
 
-    mock_stack._resolve_step.return_value = ("filter", dummy_filter)
+    fake_resolve_step.return_value = ("filter", dummy_filter)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr, **kwargs)
     )
@@ -513,7 +518,7 @@ def test_stack_provenance_processing_steps_recorded(mock_stack):
     assert np.allclose(mock_stack.processed[key], 2.0)
 
 
-def test_mask_step_records_correct_key(mock_stack):
+def test_mask_step_records_correct_key(mock_stack, fake_resolve_step):
     """Test that a mask step records its key and output correctly."""
 
     def dummy_mask(data, **kwargs):
@@ -522,7 +527,7 @@ def test_mask_step_records_correct_key(mock_stack):
         mask[:, :2, :2] = True
         return mask
 
-    mock_stack._resolve_step.return_value = ("mask", dummy_mask)
+    fake_resolve_step.return_value = ("mask", dummy_mask)
     mock_stack._execute_mask_step.side_effect = lambda fn, arr, **kwargs: fn(
         arr, **kwargs
     )
@@ -539,7 +544,7 @@ def test_mask_step_records_correct_key(mock_stack):
     assert np.any(mock_stack.masks[key])
 
 
-def test_mask_overlay_combines_masks(mock_stack):
+def test_mask_overlay_combines_masks(mock_stack, fake_resolve_step):
     """Test that applying two masks overlays them using logical OR."""
 
     def mask1(data, **kwargs):
@@ -561,7 +566,7 @@ def test_mask_overlay_combines_masks(mock_stack):
         else:
             return ("mask", mask2)
 
-    mock_stack._resolve_step.side_effect = resolve_step
+    fake_resolve_step.side_effect = resolve_step
     mock_stack._execute_mask_step.side_effect = lambda fn, arr, **kwargs: fn(
         arr, **kwargs
     )
@@ -577,13 +582,13 @@ def test_mask_overlay_combines_masks(mock_stack):
     assert combined[:, 1, 1].all()
 
 
-def test_processing_keys_by_name_structure(mock_stack):
+def test_processing_keys_by_name_structure(mock_stack, fake_resolve_step):
     """Test that processing_keys_by_name groups step keys by name."""
 
     def dummy_filter(data, **kwargs):
         return data * 2
 
-    mock_stack._resolve_step.return_value = ("filter", dummy_filter)
+    fake_resolve_step.return_value = ("filter", dummy_filter)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr, **kwargs)
     )
@@ -602,9 +607,9 @@ def test_processing_keys_by_name_structure(mock_stack):
         assert key in mock_stack.processed
 
 
-def test_clear_mask_records_history(mock_stack):
+def test_clear_mask_records_history(mock_stack, fake_resolve_step):
     """Test that a 'clear' step is logged with step_type and cleared flag."""
-    mock_stack._resolve_step.return_value = ("clear", None)
+    fake_resolve_step.return_value = ("clear", None)
 
     pipeline = ProcessingPipeline(mock_stack)
     pipeline.clear_mask()
@@ -616,7 +621,7 @@ def test_clear_mask_records_history(mock_stack):
     assert history[0].get("mask_cleared", False) is True
 
 
-def test_filter_step_exception_is_raised_and_logged(caplog):
+def test_filter_step_exception_is_raised_and_logged(caplog, fake_resolve_step):
     """A failing filter stops the run with ProcessingError, and the stop is logged."""
 
     def broken_filter(data, **kwargs):
@@ -634,7 +639,7 @@ def test_filter_step_exception_is_raised_and_logged(caplog):
 
     # Proper mocking: pipeline will resolve step to a function,
     # and _execute_filter_step will CALL that function
-    stack._resolve_step.return_value = ("filter", broken_filter)
+    fake_resolve_step.return_value = ("filter", broken_filter)
     stack._execute_filter_step.side_effect = lambda fn, arr, mask, name, **kwargs: fn(
         arr, **kwargs
     )
@@ -654,14 +659,14 @@ def test_filter_step_exception_is_raised_and_logged(caplog):
     assert any("stopped at step 1 of 1 ('broken_step')" in m for m in error_logs)
 
 
-def test_stack_data_matches_final_history_output(mock_stack):
+def test_stack_data_matches_final_history_output(mock_stack, fake_resolve_step):
     """Test that stack.data matches the final output and is stored."""
 
     def dummy_filter(data, **kwargs):
         """Dummies a filter."""
         return data + 42
 
-    mock_stack._resolve_step.return_value = ("filter", dummy_filter)
+    fake_resolve_step.return_value = ("filter", dummy_filter)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr)
     )
@@ -677,9 +682,9 @@ def test_stack_data_matches_final_history_output(mock_stack):
     assert np.allclose(mock_stack.data, final_result)
 
 
-def test_history_length_matches_steps(mock_stack):
+def test_history_length_matches_steps(mock_stack, fake_resolve_step):
     """Test that each step added corresponds to a history entry."""
-    mock_stack._resolve_step.return_value = ("filter", lambda d, **kwargs: d + 1)
+    fake_resolve_step.return_value = ("filter", lambda d, **kwargs: d + 1)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr)
     )
@@ -694,9 +699,9 @@ def test_history_length_matches_steps(mock_stack):
     assert names == ["step1", "step2", "step3"]
 
 
-def test_all_snapshot_keys_are_unique(mock_stack):
+def test_all_snapshot_keys_are_unique(mock_stack, fake_resolve_step):
     """Test that all step keys in processing history are unique."""
-    mock_stack._resolve_step.return_value = ("filter", lambda d, **kwargs: d)
+    fake_resolve_step.return_value = ("filter", lambda d, **kwargs: d)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr)
     )
@@ -712,14 +717,14 @@ def test_all_snapshot_keys_are_unique(mock_stack):
     assert len(keys) == len(set(keys))  # No duplicates
 
 
-def test_processing_keys_by_name_handles_duplicates(mock_stack):
+def test_processing_keys_by_name_handles_duplicates(mock_stack, fake_resolve_step):
     """Test that repeated step names produce multiple distinct keys."""
 
     def dummy_filter(data, **kwargs):
         """Dummies a filter."""
         return data + kwargs.get("offset", 0)
 
-    mock_stack._resolve_step.return_value = ("filter", dummy_filter)
+    fake_resolve_step.return_value = ("filter", dummy_filter)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr, **kwargs)
     )
@@ -735,10 +740,10 @@ def test_processing_keys_by_name_handles_duplicates(mock_stack):
     assert keys[0] != keys[1]
 
 
-def test_pipeline_restores_existing_state_backup(mock_stack):
+def test_pipeline_restores_existing_state_backup(mock_stack, fake_resolve_step):
     """Ensure existing state_backup is preserved after run."""
     mock_stack.state_backup = {"foo": "bar"}
-    mock_stack._resolve_step.return_value = ("filter", lambda d, **k: d)
+    fake_resolve_step.return_value = ("filter", lambda d, **k: d)
     mock_stack._execute_filter_step.side_effect = (
         lambda fn, arr, mask, name, **kwargs: fn(arr, **kwargs)
     )
@@ -757,7 +762,7 @@ def test_get_step_version_direct_version(toy_stack):
         return lambda x: x
 
     fn.__version__ = "1.2.3"
-    assert pipeline._get_step_version(fn, "filter") == "1.2.3"
+    assert pipeline._get_step_version(fn) == "1.2.3"
 
 
 def test_get_step_version_none(toy_stack):
@@ -767,7 +772,7 @@ def test_get_step_version_none(toy_stack):
     def fn():
         return lambda x: x
 
-    assert pipeline._get_step_version(fn, "filter") is None
+    assert pipeline._get_step_version(fn) is None
 
 
 # ----------------------------
@@ -866,9 +871,6 @@ def test_handle_stack_edit_step_delegation(toy_stack, monkeypatch):
 
     # monkeypatch stack methods
     monkeypatch.setattr(toy_stack, "_execute_stack_edit_step", drop_fn)
-    monkeypatch.setattr(
-        toy_stack, "_resolve_step", lambda name: ("stack_edit", drop_fn)
-    )
 
     step_record = {}
     kwargs = {"foo": "bar"}
@@ -925,8 +927,8 @@ def test_snapshot_raw_and_step_results(monkeypatch):
         return arr * 2
 
     # Monkeypatch the FILTER_MAP to include our custom filter
-    monkeypatch.setitem(afm_stack.FILTER_MAP, "doubled", double)
-    monkeypatch.setitem(afm_stack.FILTER_MAP, "quadrupled", double)
+    monkeypatch.setitem(registry.FILTER_MAP, "doubled", double)
+    monkeypatch.setitem(registry.FILTER_MAP, "quadrupled", double)
 
     ProcessingPipeline(stack).add_filter("doubled").add_filter("quadrupled").run()
     np.testing.assert_array_equal(stack.processed["raw"], data)
@@ -935,18 +937,15 @@ def test_snapshot_raw_and_step_results(monkeypatch):
     np.testing.assert_array_equal(stack.data, data * 4)
 
 
-@pytest.mark.parametrize("step_type", ["video_filter", "video_plugin"])
-def test_video_step_runs_on_real_stack(monkeypatch, step_type):
-    """A video filter or video plugin gets the whole stack and its result is stored."""
+def test_video_step_runs_on_real_stack(monkeypatch):
+    """Test that a video processing step gets the whole stack and its result is kept."""
     data = np.ones((2, 3, 3))
     stack = AFMImageStack(data.copy(), 1.0, "h", ".", [{}] * 2)
 
     def fake_video_step(arr, **kwargs):
         return arr * 5
 
-    monkeypatch.setattr(
-        stack, "_resolve_step", lambda step: (step_type, fake_video_step)
-    )
+    monkeypatch.setitem(registry.VIDEO_FILTER_MAP, "my_video_step", fake_video_step)
 
     result = ProcessingPipeline(stack).add_filter("my_video_step").run()
 
@@ -963,14 +962,7 @@ def test_processing_stack_edit(monkeypatch):
     def fake_edit(arr, **kwargs):
         return [2, 3]
 
-    real_resolve = stack._resolve_step  # drop_frames is still looked up for real
-    monkeypatch.setattr(
-        stack,
-        "_resolve_step",
-        lambda step: (
-            ("stack_edit", fake_edit) if step == "drop_custom" else real_resolve(step)
-        ),
-    )
+    monkeypatch.setitem(registry.STACK_EDIT_MAP, "drop_custom", fake_edit)
 
     out = ProcessingPipeline(stack).add_filter("drop_custom").run()
 
@@ -984,9 +976,13 @@ def test_processing_stack_edit(monkeypatch):
     )
 
 
-@patch("playnano.afm_stack.MASK_MAP", {"mask_dummy": lambda frame, **kwargs: frame > 0})
 @patch(
-    "playnano.afm_stack.FILTER_MAP", {"filter_dummy": lambda frame, **kwargs: frame + 2}
+    "playnano.processing.registry.MASK_MAP",
+    {"mask_dummy": lambda frame, **kwargs: frame > 0},
+)
+@patch(
+    "playnano.processing.registry.FILTER_MAP",
+    {"filter_dummy": lambda frame, **kwargs: frame + 2},
 )
 def test_clear_mask_filter_sequence(monkeypatch):
     """Test 'clear' step resets mask, 'mask' sets new mask, 'filter' applies it."""
@@ -1092,7 +1088,7 @@ def test_clear_rejects_parameters():
 def test_step_taking_any_keyword_accepts_any_parameter(monkeypatch):
     """A step with **kwargs (for example a plugin) is not restricted."""
     stack = _real_stack(2)
-    monkeypatch.setitem(afm_stack.FILTER_MAP, "any_kwargs", lambda frame, **kw: frame)
+    monkeypatch.setitem(registry.FILTER_MAP, "any_kwargs", lambda frame, **kw: frame)
     ProcessingPipeline(stack).add_filter("any_kwargs", anything=1).run()
     assert stack.provenance["processing"]["steps"][0]["params"] == {"anything": 1}
 
@@ -1106,10 +1102,10 @@ def test_every_built_in_step_can_be_added_with_its_defaults():
         "select_frame_range",
     }
     names = (
-        list(afm_stack.FILTER_MAP)
-        + list(afm_stack.MASK_MAP)
-        + list(afm_stack.VIDEO_FILTER_MAP)
-        + list(afm_stack.STACK_EDIT_MAP)
+        list(registry.FILTER_MAP)
+        + list(registry.MASK_MAP)
+        + list(registry.VIDEO_FILTER_MAP)
+        + list(registry.STACK_EDIT_MAP)
     )
     for name in names:
         pipeline = ProcessingPipeline(_real_stack())
@@ -1124,8 +1120,8 @@ def test_masked_filters_accept_the_same_parameters_as_unmasked():
     """Parameters are checked on the unmasked filter, so each pair must match."""
     import inspect
 
-    for name, masked_fn in afm_stack.MASK_FILTERS_MAP.items():
-        plain = list(inspect.signature(afm_stack.FILTER_MAP[name]).parameters)
+    for name, masked_fn in registry.MASK_FILTERS_MAP.items():
+        plain = list(inspect.signature(registry.FILTER_MAP[name]).parameters)
         masked = list(inspect.signature(masked_fn).parameters)
         assert plain[1:] == masked[2:], name  # after (frame) and (frame, mask)
 
@@ -1150,7 +1146,7 @@ def test_failure_after_frame_drop_restores_everything(monkeypatch):
     def fails(frame):
         raise RuntimeError("broken")
 
-    monkeypatch.setitem(afm_stack.FILTER_MAP, "fails", fails)
+    monkeypatch.setitem(registry.FILTER_MAP, "fails", fails)
     pipeline = (
         ProcessingPipeline(stack)
         .add_filter("zero_mean")
@@ -1168,7 +1164,7 @@ def test_filter_returning_none_stops_the_run(monkeypatch):
     """A filter returning None used to give all-NaN frames recorded as success."""
     stack = _real_stack()
     before = _state(stack)
-    monkeypatch.setitem(afm_stack.FILTER_MAP, "in_place", lambda f: None)
+    monkeypatch.setitem(registry.FILTER_MAP, "in_place", lambda f: None)
     with pytest.raises(ProcessingError, match="returned None for frame 0"):
         ProcessingPipeline(stack).add_filter("in_place").run()
     _assert_same_state(_state(stack), before)
@@ -1178,7 +1174,7 @@ def test_filter_returning_none_stops_the_run(monkeypatch):
 def test_video_step_returning_wrong_dimensions_raises(monkeypatch):
     """A video step must return a 3D array."""
     stack = _real_stack()
-    monkeypatch.setitem(afm_stack.VIDEO_FILTER_MAP, "flat", lambda arr, **k: arr[0])
+    monkeypatch.setitem(registry.VIDEO_FILTER_MAP, "flat", lambda arr, **k: arr[0])
     with pytest.raises(ProcessingError, match="returned an array with 2 dimensions"):
         ProcessingPipeline(stack).add_filter("flat").run()
 
@@ -1187,7 +1183,7 @@ def test_successful_run_after_failed_run_records_only_its_own_steps(monkeypatch)
     """A failed run leaves no step records behind for the next run to inherit."""
     stack = _real_stack()
     monkeypatch.setitem(
-        afm_stack.FILTER_MAP, "fails", lambda f: (_ for _ in ()).throw(KeyError)
+        registry.FILTER_MAP, "fails", lambda f: (_ for _ in ()).throw(KeyError)
     )
     with pytest.raises(ProcessingError):
         ProcessingPipeline(stack).add_filter("remove_plane").add_filter("fails").run()
@@ -1202,7 +1198,7 @@ def test_video_step_must_keep_the_number_of_frames(monkeypatch):
     stack = _real_stack()
     before = _state(stack)
     monkeypatch.setitem(
-        afm_stack.VIDEO_FILTER_MAP, "drops_one", lambda arr, **k: arr[1:]
+        registry.VIDEO_FILTER_MAP, "drops_one", lambda arr, **k: arr[1:]
     )
     with pytest.raises(ProcessingError, match="returned 5 frames.*stack edit"):
         ProcessingPipeline(stack).add_filter("drops_one").run()
@@ -1213,7 +1209,7 @@ def test_video_step_may_change_frame_size(monkeypatch):
     """A video step can crop frames, keeping the number of frames."""
     stack = _real_stack()
     monkeypatch.setitem(
-        afm_stack.VIDEO_FILTER_MAP, "crop", lambda arr, **k: arr[:, 2:-2, 4:-4]
+        registry.VIDEO_FILTER_MAP, "crop", lambda arr, **k: arr[:, 2:-2, 4:-4]
     )
     ProcessingPipeline(stack).add_filter("crop").run()
     assert stack.data.shape == (6, 28, 24)
@@ -1223,7 +1219,7 @@ def test_video_step_output_convertible_to_array_is_accepted(monkeypatch):
     """A video step returning a nested list of the right shape is converted."""
     stack = _real_stack(2)
     monkeypatch.setitem(
-        afm_stack.VIDEO_FILTER_MAP, "as_list", lambda arr, **k: arr.tolist()
+        registry.VIDEO_FILTER_MAP, "as_list", lambda arr, **k: arr.tolist()
     )
     before = stack.data.copy()
     ProcessingPipeline(stack).add_filter("as_list").run()
@@ -1248,8 +1244,7 @@ def test_provenance_records_the_masked_version_when_it_runs():
     assert masked["masked_function"] == "polynomial_flatten_masked"
     assert masked["function_module"] == "playnano.processing.masked_filters"
     assert (
-        masked["version"]
-        == afm_stack.MASK_FILTERS_MAP["polynomial_flatten"].__version__
+        masked["version"] == registry.MASK_FILTERS_MAP["polynomial_flatten"].__version__
     )
     assert no_variant["masked"] is False
     assert "masked_function" not in no_variant
@@ -1263,7 +1258,7 @@ def test_masked_record_uses_masked_version_number(monkeypatch):
         return frame - frame[~mask].mean() if (~mask).any() else frame
 
     flat_masked.__version__ = "9.9.9"
-    monkeypatch.setitem(afm_stack.MASK_FILTERS_MAP, "zero_mean", flat_masked)
+    monkeypatch.setitem(registry.MASK_FILTERS_MAP, "zero_mean", flat_masked)
     ProcessingPipeline(stack).add_mask("mask_threshold", threshold=0.5).add_filter(
         "zero_mean"
     ).run()
@@ -1553,8 +1548,9 @@ def test_custom_filter_runs_per_frame_and_is_recorded():
 
     np.testing.assert_allclose(stack.data, before + 5.0)
     (step_record,) = stack.provenance["processing"]["steps"]
-    assert step_record["step_type"] == "custom"
+    assert step_record["step_type"] == "filter"
     assert step_record["source"] == "custom"
+    assert step_record["source_version"] is None
     assert step_record["function"] == f"{__name__}.add_ten"
     assert step_record["params"] == {"amount": 5.0}
     assert step_record["masked"] is False
@@ -1655,21 +1651,6 @@ def test_custom_step_named_like_builtin_raises(name):
     assert pipeline.steps == []
 
 
-def test_custom_step_named_like_plugin_raises(monkeypatch):
-    """Installed plugin step names cannot be replaced either."""
-    stack = _shifted_stack()
-    real = stack._resolve_step
-
-    def resolve(name):
-        if name == "plugin_step":
-            return "plugin", add_ten
-        return real(name)
-
-    monkeypatch.setattr(stack, "_resolve_step", resolve)
-    with pytest.raises(ValueError, match="already a playNano step"):
-        ProcessingPipeline(stack).add_filter("plugin_step", fn=add_ten)
-
-
 def test_custom_name_reused_with_another_function_raises():
     """One name, one function per pipeline."""
     pipeline = ProcessingPipeline(_shifted_stack()).add_filter("step", fn=add_ten)
@@ -1715,7 +1696,7 @@ def test_custom_video_step_runs_on_the_whole_array_and_is_recorded():
     ).run()
     np.testing.assert_array_equal(stack.data[0], 0.0)
     (step_record,) = stack.provenance["processing"]["steps"]
-    assert step_record["step_type"] == "custom_video"
+    assert step_record["step_type"] == "video_processing"
     assert step_record["source"] == "custom"
     assert step_record["function"] == f"{__name__}.subtract_first"
     assert step_record["metadata"] == {}

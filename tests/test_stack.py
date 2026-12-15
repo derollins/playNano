@@ -10,9 +10,9 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 
-import playnano.afm_stack as afm_stack_module
 from playnano.afm_stack import AFMImageStack, normalise_timestamps
 from playnano.errors import ProcessingError
+from playnano.processing import registry
 from playnano.processing.pipeline import ProcessingPipeline
 from playnano.utils.io_utils import build_frame_metadata
 
@@ -274,7 +274,7 @@ def test_restore_raw(monkeypatch):
     def double(arr):
         return arr * 2
 
-    monkeypatch.setitem(afm_stack_module.FILTER_MAP, "doubled", double)
+    monkeypatch.setitem(registry.FILTER_MAP, "doubled", double)
 
     ProcessingPipeline(stack).add_filter("doubled").run()
     assert np.all(stack.data == 2)
@@ -407,7 +407,7 @@ def test_masked_filter_success(arr_and_mask):
     arr, mask = arr_and_mask
     masked_fn = Mock(return_value=np.zeros((3, 3)))
 
-    with patch("playnano.afm_stack.MASK_FILTERS_MAP", {"dummy": masked_fn}):
+    with patch("playnano.processing.registry.MASK_FILTERS_MAP", {"dummy": masked_fn}):
         out = DummyStack()._execute_filter_step(None, arr, mask, "dummy")
         assert np.all(out == 0)
         assert masked_fn.call_count == 2
@@ -605,127 +605,6 @@ def test_stack_methods_are_not_steps(name):
         stack._resolve_step(name)
 
 
-def test_resolve_step_plugin(monkeypatch):
-    """Test that plugin steps are resolved."""
-    # Create dummy stack
-    stack = AFMImageStack(
-        data=np.ones((2, 4, 4)),
-        pixel_size_nm=1.0,
-        channel="height",
-        file_path="dummy",
-        frame_metadata=[{"timestamp": 0.0}, {"timestamp": 1.0}],
-    )
-
-    # Create mock entry point with .name and .load()
-    mock_fn = lambda x: x  # noqa
-    mock_ep = Mock()
-    mock_ep.name = "mock_filter"
-    mock_ep.load.return_value = mock_fn
-
-    # Patch importlib.metadata.entry_points to return our mock
-    mock_eps = Mock()
-    mock_eps.__iter__ = lambda self: iter([mock_ep])
-    monkeypatch.setattr(
-        "playnano.afm_stack.metadata.entry_points",
-        lambda group=None: [mock_ep] if group == "playnano.filters" else [],
-    )
-
-    # Call _resolve_step and assert behavior
-    step_type, fn = stack._resolve_step("mock_filter")
-    assert step_type == "plugin"
-    assert fn is mock_fn
-    mock_ep.load.assert_called_once()
-
-
-def test_resolve_step_video_plugin(monkeypatch):
-    """Test that video plugin steps are resolved."""
-    # Create dummy stack
-    stack = AFMImageStack(
-        data=np.ones((2, 4, 4)),
-        pixel_size_nm=1.0,
-        channel="height",
-        file_path="dummy",
-        frame_metadata=[{"timestamp": 0.0}, {"timestamp": 1.0}],
-    )
-
-    # Create mock entry point with .name and .load()
-    mock_fn = lambda x: x  # noqa
-    mock_ep = Mock()
-    mock_ep.name = "mock_video_filter"
-    mock_ep.load.return_value = mock_fn
-
-    # Patch importlib.metadata.entry_points to return our mock
-    mock_eps = Mock()
-    mock_eps.__iter__ = lambda self: iter([mock_ep])
-    monkeypatch.setattr(
-        "playnano.afm_stack.metadata.entry_points",
-        lambda group=None: [mock_ep] if group == "playnano.video_processing" else [],
-    )
-
-    # Call _resolve_step and assert behavior
-    step_type, fn = stack._resolve_step("mock_video_filter")
-    assert step_type == "video_plugin"
-    assert fn is mock_fn
-    mock_ep.load.assert_called_once()
-
-
-def test_resolve_step_video_filter(monkeypatch):
-    """Test that video filter steps are resolved from VIDEO_FILTER_MAP."""
-    # Create small dummy stack
-    stack = AFMImageStack(
-        data=np.ones((2, 4, 4)),
-        pixel_size_nm=1.0,
-        channel="height",
-        file_path="dummy",
-        frame_metadata=[{"timestamp": 0.0}, {"timestamp": 1.0}],
-    )
-
-    # Create a fake filter function
-    def fake_filter(arr):
-        """Fake a video filter that just returns the input array."""
-        return arr
-
-    # Patch VIDEO_FILTER_MAP to contain a test filter
-    monkeypatch.setattr(
-        "playnano.afm_stack.VIDEO_FILTER_MAP",
-        {"fake_video_filter": fake_filter},
-        raising=True,
-    )
-
-    step_type, fn = stack._resolve_step("fake_video_filter")
-
-    assert step_type == "video_filter"
-    assert fn is fake_filter
-
-
-def test_resolve_step_stack_edit(monkeypatch):
-    """Test that stack edit steps are resolved from STACK_EDIT_MAP."""
-    # small dummy stack again
-    stack = AFMImageStack(
-        data=np.ones((2, 4, 4)),
-        pixel_size_nm=1.0,
-        channel="height",
-        file_path="dummy",
-        frame_metadata=[{"timestamp": 0.0}, {"timestamp": 1.0}],
-    )
-
-    # Fake stack edit function
-    def fake_edit(arr, **kwargs):
-        return arr
-
-    # Patch STACK_EDIT_MAP
-    monkeypatch.setattr(
-        "playnano.afm_stack.STACK_EDIT_MAP",
-        {"fake_edit": fake_edit},
-        raising=True,
-    )
-
-    step_type, fn = stack._resolve_step("fake_edit")
-
-    assert step_type == "stack_edit"
-    assert fn is fake_edit
-
-
 def test_unrecognized_step_error_lists_public_step_names():
     """The error lists step names, not private or dunder methods."""
     stack = AFMImageStack(
@@ -878,7 +757,10 @@ def test_filter_failure_names_the_frame(masked, arr_and_mask):
 
     fails_on_second_frame.calls = 0
     label = "Masked filter 'dummy'" if masked else "Filter 'dummy'"
-    with patch("playnano.afm_stack.MASK_FILTERS_MAP", {"dummy": fails_on_second_frame}):
+    with patch(
+        "playnano.processing.registry.MASK_FILTERS_MAP",
+        {"dummy": fails_on_second_frame},
+    ):
         with pytest.raises(ProcessingError, match=f"{label} failed on frame 1: oops"):
             DummyStack()._execute_filter_step(
                 fails_on_second_frame, arr, mask if masked else None, "dummy"

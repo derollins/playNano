@@ -1,9 +1,9 @@
 """
 The :class:`AFMImageStack` class, which holds an AFM video and everything done to it.
 
-The module also builds the lookup tables of built-in steps that the processing
-pipeline uses: ``FILTER_MAP``,
-``MASK_MAP``, ``MASK_FILTERS_MAP``, ``VIDEO_FILTER_MAP`` and ``STACK_EDIT_MAP``.
+The tables of built-in steps (``FILTER_MAP``, ``MASK_MAP``, ``MASK_FILTERS_MAP``,
+``VIDEO_FILTER_MAP`` and ``STACK_EDIT_MAP``) live in
+:mod:`playnano.processing.registry`; they can still be imported from here.
 """
 
 from __future__ import annotations
@@ -11,30 +11,23 @@ from __future__ import annotations
 import json
 import logging
 import os
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from playnano.errors import ProcessingError
-from playnano.processing import (
-    filters,
-    mask_generators,
-    masked_filters,
-    stack_edit,
-    video_processing,
+from playnano.processing import registry
+from playnano.processing.registry import (  # noqa: F401 (kept for old imports)
+    FILTER_MAP,
+    MASK_FILTERS_MAP,
+    MASK_MAP,
+    STACK_EDIT_MAP,
+    VIDEO_FILTER_MAP,
 )
 from playnano.utils.decorators import takes_frame_metadata
 from playnano.utils.io_utils import FRAME_METADATA_KEYS
 from playnano.utils.time_utils import normalise_timestamps
-
-# Built-in filters and mask dictionaries
-FILTER_MAP = filters.register_filters()
-MASK_MAP = mask_generators.register_masking()
-MASK_FILTERS_MAP = masked_filters.register_mask_filters()
-VIDEO_FILTER_MAP = video_processing.register_video_processing()
-STACK_EDIT_MAP = stack_edit.register_stack_edit_processing()
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +54,7 @@ def masked_variant(step_name: str, mask: np.ndarray | None) -> callable | None:
     """
     if mask is None:
         return None
-    return MASK_FILTERS_MAP.get(step_name)
+    return registry.MASK_FILTERS_MAP.get(step_name)
 
 
 def _checked_frame_output(
@@ -423,25 +416,11 @@ class AFMImageStack:
 
     def _resolve_step(self, step: str) -> tuple[str, callable]:
         """
-        Determine the type of a step and return its callable (or None for 'clear').
+        Return a step's kind and function, from :mod:`playnano.processing.registry`.
 
-        Resolution order:
-          1. "clear"
-          2. Mask from MASK_MAP
-          3. Plugin from entry points "playnano.filters"
-          4. Plugin from entry points "playnano.video_processing"
-          5. Filter from FILTER_MAP
-          6. Video filter from VIDEO_FILTER_MAP
-          7. Stack edit function from STACK_EDIT_MAP (only ``drop_frames``
-             actually edits the stack, the other functions return lists of
-             indices to be passed to ``drop_frames`` - this is done within the
-             ProcessingPipeline)
-
-        Methods and attributes of the stack are not steps. Functions that are
-        not built in or installed as plugins are added to a pipeline with
-        ``ProcessingPipeline.add_filter(name, fn=...)`` or
-        ``ProcessingPipeline.add_video_processing(name, fn=...)``; the pipeline
-        keeps those itself.
+        Kept for code that used it before the registry existed; use
+        :func:`playnano.processing.registry.resolve_step`, which also returns
+        where the step came from.
 
         Parameters
         ----------
@@ -452,83 +431,16 @@ class AFMImageStack:
         Returns
         -------
         tuple[str, callable | None]
-            - step type: one of "clear", "mask", "plugin", "filter",
-              "video_filter", "video_plugin", "stack_edit"
-            - callable implementing the step, or None if step_type == "clear".
+            The step's kind (``"clear"``, ``"mask"``, ``"filter"``,
+            ``"video_processing"`` or ``"stack_edit"``) and its function (None for
+            ``"clear"``).
 
         Raises
         ------
         ValueError
             If the step name is not a built-in step or an installed plugin.
         """
-        # 1) Clear existing mask?
-        if step == "clear":
-            return "clear", None
-
-        # 2) Mask generator?
-        if step in MASK_MAP:
-            return "mask", MASK_MAP[step]
-
-        # 3) Plugin filter entry point?
-        try:
-            ep = next(
-                ep
-                for ep in metadata.entry_points(group="playnano.filters")
-                if ep.name == step
-            )
-        except StopIteration:
-            ep = None
-        if ep is not None:
-            fn = ep.load()
-            return "plugin", fn
-
-        # 4) Plugin 3D filter 'video processing' entry point?
-        try:
-            ep = next(
-                ep
-                for ep in metadata.entry_points(group="playnano.video_processing")
-                if ep.name == step
-            )
-        except StopIteration:
-            ep = None
-        if ep is not None:
-            fn = ep.load()
-            return "video_plugin", fn
-
-        # 5) Unmasked filter in FILTER_MAP?
-        if step in FILTER_MAP:
-            return "filter", FILTER_MAP[step]
-
-        # 6) Video processing step in VIDEO_FILTER_MAP?
-        if step in VIDEO_FILTER_MAP:
-            return "video_filter", VIDEO_FILTER_MAP[step]
-
-        # 7) Stack edit step ie. drop_frames?
-        if step in STACK_EDIT_MAP:
-            return "stack_edit", STACK_EDIT_MAP[step]
-
-        # 8) No match: list the step names.
-        def names(items):
-            return ", ".join(items) or "none"
-
-        groups = {
-            "filters": FILTER_MAP,
-            "masks": MASK_MAP,
-            "video filters": VIDEO_FILTER_MAP,
-            "stack edits": STACK_EDIT_MAP,
-            "plugin filters": [
-                ep.name for ep in metadata.entry_points(group="playnano.filters")
-            ],
-            "plugin video filters": [
-                ep.name
-                for ep in metadata.entry_points(group="playnano.video_processing")
-            ],
-        }
-        raise ValueError(
-            f"Unrecognized step '{step}'. Available steps: "
-            + "; ".join(f"{label}: {names(items)}" for label, items in groups.items())
-            + "; and clear (removes the current mask)."
-        )
+        return registry.resolve_step(step)[:2]
 
     def _execute_mask_step(
         self, mask_fn: callable, arr: np.ndarray, **kwargs

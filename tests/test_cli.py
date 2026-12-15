@@ -28,8 +28,6 @@ from playnano.cli import utils as cli_utils
 from playnano.cli.actions import IO, Wizard, analyze_pipeline_mode
 from playnano.cli.handlers import handle_analyze, handle_play, handle_wizard
 from playnano.cli.utils import (
-    FILTER_MAP,
-    MASK_MAP,
     _ask_with_spec,
     _cast_input,
     _get_analysis_class,
@@ -48,6 +46,7 @@ from playnano.cli.utils import (
     parse_processing_string,
 )
 from playnano.errors import LoadError
+from playnano.processing import registry
 from playnano.processing.filters import register_filters
 from playnano.processing.mask_generators import register_masking
 from playnano.processing.masked_filters import register_mask_filters
@@ -873,8 +872,8 @@ register_mask_filters()
 @pytest.fixture
 def mock_filters(monkeypatch):
     """Mock creating the mask and filters maps."""
-    monkeypatch.setitem(MASK_MAP, "mock_mask", lambda: None)
-    monkeypatch.setitem(FILTER_MAP, "mock_filter", lambda: None)
+    monkeypatch.setitem(registry.MASK_MAP, "mock_mask", lambda: None)
+    monkeypatch.setitem(registry.FILTER_MAP, "mock_filter", lambda: None)
 
 
 def test_parse_processing_string_with_mock(mock_filters):
@@ -896,8 +895,6 @@ def test_is_valid_step_false(name):
 def test_parse_processing_string_basic(mock_filters):
     """Test the parsing of a processing string give correct steps and params."""
     s = "remove_plane; gaussian_filter:sigma=2.0; mask_threshold:threshold=2"
-    FILTER_MAP["gaussian_filter"] = lambda: None
-    MASK_MAP["mask_threshold"] = lambda: None
     steps = parse_processing_string(s)
     assert steps == [
         ("remove_plane", {}),
@@ -906,9 +903,9 @@ def test_parse_processing_string_basic(mock_filters):
     ]
 
 
-def test_parse_processing_string_with_bools_and_ints(mock_filters):
+def test_parse_processing_string_with_bools_and_ints(mock_filters, monkeypatch):
     """Test the parsing of bools and integers from rpocessing strings."""
-    MASK_MAP["some_mask"] = lambda: None
+    monkeypatch.setitem(registry.MASK_MAP, "some_mask", lambda: None)
     s = "remove_plane; some_mask:enabled=true,threshold=5"
     steps = parse_processing_string(s)
     assert steps == [
@@ -2467,135 +2464,70 @@ def test_run_with_export_gif_and_video(tmp_path, monkeypatch):
     [
         ("FILTER_MAP", "filter_step"),
         ("MASK_MAP", "mask_step"),
-        ("MASK_FILTERS_MAP", "mask_filter_step"),
         ("VIDEO_FILTER_MAP", "video_filter_step"),
         ("STACK_EDIT_MAP", "stack_edit_step"),
     ],
 )
-def test_get_processing_callable_maps(map_name, step_name):
-    """Test that _get_processings_callable maps to correct function."""
-    module_path = "playnano.cli.utils"
-    with patch(f"{module_path}.{map_name}", {step_name: lambda x: x}):
-        result = _get_processing_callable(step_name)
-        assert callable(result)
+def test_get_processing_callable_maps(map_name, step_name, monkeypatch):
+    """Test that _get_processing_callable finds steps in each registry table."""
+
+    def step_function(data):
+        return data
+
+    monkeypatch.setitem(getattr(registry, map_name), step_name, step_function)
+    assert _get_processing_callable(step_name) is step_function
 
 
-def test_get_processing_callable_filter():
-    """Test that a known filter step returns the correct callable."""
+def test_get_processing_callable_plugin(fake_plugins, fake_entry_point):
+    """Test that _get_processing_callable loads a plugin's function."""
 
-    def dummy_func():
-        return lambda x: x
+    def plugin_function(frame):
+        return frame
 
-    with patch("playnano.cli.utils.FILTER_MAP", {"dummy_filter": dummy_func}):
-        result = _get_processing_callable("dummy_filter")
-        assert result is dummy_func
-
-
-def test_get_processing_callable_mask():
-    """Test that a known filter step returns the correct callable."""
-
-    def dummy_mask():
-        return lambda x: x
-
-    with patch("playnano.cli.utils.MASK_MAP", {"dummy_mask": dummy_mask}):
-        result = _get_processing_callable("dummy_mask")
-        assert result is dummy_mask
-
-
-def test_get_processing_callable_plugin():
-    """Test that a plugin entry point is loaded correctly."""
-    mock_entry_point = MagicMock()
-    mock_entry_point.load.return_value = "plugin_callable"
-    with patch(
-        "playnano.cli.utils._PLUGIN_ENTRYPOINTS", {"plugin_step": mock_entry_point}
-    ):
-        result = _get_processing_callable("plugin_step")
-        assert result == "plugin_callable"
-
-
-def test_get_processing_callable_video_plugin():
-    """Test that a video plugin entry point is loaded correctly."""
-    mock_entry_point = MagicMock()
-    mock_entry_point.load.return_value = "video_plugin_callable"
-    with patch(
-        "playnano.cli.utils._VIDEO_PLUGIN_ENTRYPOINTS",
-        {"video_plugin_step": mock_entry_point},
-    ):
-        result = _get_processing_callable("video_plugin_step")
-        assert result == "video_plugin_callable"
+    fake_plugins(
+        {"playnano.filters": [fake_entry_point("plugin_step", plugin_function)]}
+    )
+    assert _get_processing_callable("plugin_step") is plugin_function
 
 
 def test_get_processing_callable_not_found():
     """Test that an unknown step raises ValueError."""
-    with (
-        patch("playnano.cli.utils.FILTER_MAP", {}),
-        patch("playnano.cli.utils.MASK_MAP", {}),
-        patch("playnano.cli.utils.MASK_FILTERS_MAP", {}),
-        patch("playnano.cli.utils.VIDEO_FILTER_MAP", {}),
-        patch("playnano.cli.utils.STACK_EDIT_MAP", {}),
-        patch("playnano.cli.utils._PLUGIN_ENTRYPOINTS", {}),
-        patch("playnano.cli.utils._VIDEO_PLUGIN_ENTRYPOINTS", {}),
-    ):
-        with pytest.raises(
-            ValueError, match="Processing step 'unknown_step' not found"
-        ):
-            _get_processing_callable("unknown_step")
+    with pytest.raises(ValueError, match="Unrecognized step 'unknown_step'"):
+        _get_processing_callable("unknown_step")
 
 
-def test_get_processing_step_type_filter():
-    """Test that get_processing_step_type correctly identifies filters."""
-    with patch("playnano.cli.utils.FILTER_MAP", {"dummy_filter": lambda x: x}):
-        assert get_processing_step_type("dummy_filter") == "filter"
-
-
-def test_get_processing_step_type_plugin():
-    """Test that _get_processing_step_type identifies plugins."""
-    with patch("playnano.cli.utils._PLUGIN_ENTRYPOINTS", {"plugin_step": MagicMock()}):
-        assert get_processing_step_type("plugin_step") == "plugin filter"
-
-
-def test_get_processing_step_type_video_plugin():
-    """Test that _get_processing_step_type identifies video plugins."""
-    with patch(
-        "playnano.cli.utils._VIDEO_PLUGIN_ENTRYPOINTS",
-        {"video_plugin_step": MagicMock()},
-    ):
-        assert get_processing_step_type("video_plugin_step") == "video plugin"
+def test_get_processing_callable_clear_raises():
+    """Test that 'clear' has no function to ask parameters for."""
+    with pytest.raises(ValueError, match="no parameters"):
+        _get_processing_callable("clear")
 
 
 @pytest.mark.parametrize(
-    "map_name,step_name,expected_type",
+    "step_name,expected_type",
     [
-        ("FILTER_MAP", "filter_step", "filter"),
-        ("MASK_MAP", "mask_step", "mask generator"),
-        ("MASK_FILTERS_MAP", "mask_filter_step", "mask filter"),
-        ("_PLUGIN_ENTRYPOINTS", "plugin_step", "plugin filter"),
-        ("_VIDEO_PLUGIN_ENTRYPOINTS", "video_plugin_step", "video plugin"),
-        ("VIDEO_FILTER_MAP", "video_filter_step", "video filter"),
-        ("STACK_EDIT_MAP", "stack_edit_step", "stack edit"),
+        ("remove_plane", "filter"),
+        ("mask_threshold", "mask"),
+        ("align_frames", "video processing"),
+        ("drop_frames", "stack edit"),
+        ("clear", "clear"),
+        ("nonexistent_step", "unknown"),
     ],
 )
-def test_get_processing_step_type_known(map_name, step_name, expected_type):
-    """Test that get_processing step_type gives the expected type for known steps."""
-    module_path = "playnano.cli.utils"
-    with patch(f"{module_path}.{map_name}", {step_name: None}):
-        result = get_processing_step_type(step_name)
-        assert result == expected_type
+def test_get_processing_step_type_known(step_name, expected_type):
+    """Test that get_processing_step_type names each kind of step in words."""
+    assert get_processing_step_type(step_name) == expected_type
 
 
-def test_get_processing_step_type_unknown():
-    """Test that get_processing_step_type handles unknown steps."""
-    with (
-        patch("playnano.cli.utils.FILTER_MAP", {}),
-        patch("playnano.cli.utils.MASK_MAP", {}),
-        patch("playnano.cli.utils.MASK_FILTERS_MAP", {}),
-        patch("playnano.cli.utils._PLUGIN_ENTRYPOINTS", {}),
-        patch("playnano.cli.utils._VIDEO_PLUGIN_ENTRYPOINTS", {}),
-        patch("playnano.cli.utils.VIDEO_FILTER_MAP", {}),
-        patch("playnano.cli.utils.STACK_EDIT_MAP", {}),
-    ):
-        result = get_processing_step_type("nonexistent_step")
-        assert result == "unknown"
+def test_get_processing_step_type_plugin(fake_plugins, fake_entry_point):
+    """Test that plugins are named by their kind, like built-in steps."""
+    fake_plugins(
+        {
+            "playnano.filters": [fake_entry_point("plugin_step", len)],
+            "playnano.video_processing": [fake_entry_point("video_step", len)],
+        }
+    )
+    assert get_processing_step_type("plugin_step") == "filter"
+    assert get_processing_step_type("video_step") == "video processing"
 
 
 @pytest.mark.parametrize(
@@ -3115,3 +3047,47 @@ def test_clear_is_not_an_analysis_step():
     assert not is_valid_analysis_step("clear")
     with pytest.raises(ValueError, match="clear"):
         parse_analysis_string("clear")
+
+
+def _keep_frame(frame):
+    """Return the frame unchanged, as a stand-in plugin step."""
+    return frame
+
+
+def _wizard_for_add():
+    """Return a stand-in with just what `handle_add` uses, and what it said."""
+    said = []
+    return SimpleNamespace(process_steps=[], io=SimpleNamespace(say=said.append)), said
+
+
+def test_wizard_add_clashing_step_says_why(fake_plugins, fake_entry_point):
+    """Test that adding a name two packages add shows the clash and adds nothing."""
+    fake_plugins(
+        {
+            "playnano.filters": [
+                fake_entry_point("same", _keep_frame, "first"),
+                fake_entry_point("same", _keep_frame, "second"),
+            ]
+        }
+    )
+    wizard, said = _wizard_for_add()
+    Wizard.handle_add(wizard, ["add", "same"])
+    assert wizard.process_steps == []
+    assert said == [registry.clash_message("same")]
+
+
+def test_wizard_add_broken_plugin_says_reinstall(fake_plugins, fake_entry_point):
+    """Test that adding a plugin that cannot load says to reinstall its package."""
+    broken = fake_entry_point("broken", ModuleNotFoundError("no module x"))
+    fake_plugins({"playnano.filters": [broken]})
+    wizard, said = _wizard_for_add()
+    Wizard.handle_add(wizard, ["add", "broken"])
+    assert wizard.process_steps == []
+    assert len(said) == 1 and "'fakepkg'" in said[0] and "reinstall" in said[0]
+
+
+def test_parse_processing_string_clash_names_packages(fake_plugins, fake_entry_point):
+    """Test that a processing string with a clashing name raises the clash message."""
+    fake_plugins({"playnano.filters": [fake_entry_point("remove_plane", _keep_frame)]})
+    with pytest.raises(ValueError, match="built-in playNano step, but 'fakepkg'"):
+        cli_utils.parse_processing_string("remove_plane")

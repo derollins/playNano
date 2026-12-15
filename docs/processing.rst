@@ -286,7 +286,19 @@ Example plugin function:
 When the package with this plugin is installed in the same environment as **playNano**,
 it appears in the same CLI/API list as the built-in filters.
 
-A plugin cannot replace a built-in step: give it a name of its own.
+A plugin cannot replace a built-in step: give it a name of its own. If an installed
+plugin has the name of a built-in step, or two installed packages add steps with the
+same name, playNano logs a warning naming the packages, leaves the name out of the
+list of steps, and stops with the same message if the name is used (the CLI and the
+wizard say so as soon as the step is given); all other steps still work. If a plugin cannot be
+loaded (for example because a module it needs is missing), the error names its package
+and suggests reinstalling it.
+
+A plugin is a step like any other of its kind: a ``playnano.filters`` plugin is
+recorded with ``step_type: "filter"`` and a ``playnano.video_processing`` plugin with
+``step_type: "video_processing"``. Its record's ``source`` and ``source_version`` name
+the package that installed it and that package's version (see
+`What the pipeline records`_).
 
 Write your own plugin
 """""""""""""""""""""
@@ -430,7 +442,25 @@ After execution, the following are available:
   are then those of the masked version), ``False`` when the filter ran on the whole
   frame, including when a mask was active but the filter has no masked version.
   A step that cleared the active mask has ``mask_cleared: True``. Custom steps also
-  have ``source: "custom"``, ``function`` and ``code_sha256`` (see `Custom steps`_)
+  have ``function`` and ``code_sha256`` (see `Custom steps`_). Each record has:
+
+  - ``step_type``: what kind of step it is: ``"mask"``, ``"filter"``,
+    ``"video_processing"``, ``"stack_edit"`` or ``"clear"``. Plugins and custom steps
+    have the kind of step they are.
+  - ``version``: the step function's own version (set with ``@versioned_filter``), or
+    ``None``.
+  - ``source`` and ``source_version``: where the step came from. ``"playnano"`` and
+    playNano's version for built-in steps; the name and version of the installed
+    package for plugins (the top-level module and ``None`` if the plugin has no package);
+    ``"custom"`` and ``None`` for custom steps.
+  - ``source_editable: True`` if a plugin's package is installed in editable mode
+    (``pip install -e``). Its recorded version may then not match the code that ran,
+    and a warning says so once per run.
+
+- ``stack.provenance["processing"]["packages"]`` — playNano and every package that
+  supplied a step, with its version, for example ``{"playnano": "0.6.0", "pnanolocz": "0.3.1"}``: what
+  needs installing to reproduce the run. Custom steps are listed separately in
+  ``stack.provenance["processing"]["custom_steps"]``.
 - ``stack.provenance["environment"]`` — runtime metadata (Python/OS/package versions)
 
 These enable complete reproducibility and intermediate inspection.
