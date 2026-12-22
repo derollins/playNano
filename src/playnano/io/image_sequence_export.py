@@ -12,6 +12,7 @@ import numpy as np
 from matplotlib import colormaps as cm
 from PIL import Image
 
+from playnano.io.provenance import write_provenance_sidecar_safely
 from playnano.io.render_utils import (
     DEFAULT_FONT_SCALE,
     render_frame,
@@ -197,6 +198,7 @@ def export_image_sequence(
     draw_scale: bool = True,
     cmap_name: str = DEFAULT_CMAP,
     font_scale: float = DEFAULT_FONT_SCALE,
+    write_provenance: bool = True,
 ) -> None:
     """
     Export a stack as a folder of annotated PNG or JPEG images, one per frame.
@@ -248,11 +250,19 @@ def export_image_sequence(
     font_scale : float, optional
         Size of the annotation text for a frame 512 pixels high; scaled with the
         rendered frame height. Default is 2.0.
+    write_provenance : bool, optional
+        Write the provenance file. Default is True.
 
     Raises
     ------
     ValueError
         If ``fmt`` is not supported, or ``zmin`` is greater than ``zmax``.
+
+    Notes
+    -----
+    A provenance file, ``<output_name>_provenance.yaml``, is written inside the
+    folder unless ``write_provenance`` is False (see
+    :func:`playnano.io.provenance.write_provenance_sidecar`).
     """
     if not make_sequence:
         return
@@ -289,3 +299,19 @@ def export_image_sequence(
         font_scale=font_scale,
     )
     logger.debug(f"[export] Image sequence written to {frames_dir}")
+    if not write_provenance:
+        return
+    write_provenance_sidecar_safely(
+        frames_dir,
+        afm_stack,
+        {
+            "format": fmt.lower().lstrip("."),
+            "cmap": cmap_name,
+            "zmin": zmin,
+            "zmax": zmax,
+            "scale_bar_nm": bar_nm if draw_scale else None,
+            "draw_timestamp": draw_ts,
+            "font_scale": font_scale,
+            "raw": raw,
+        },
+    )

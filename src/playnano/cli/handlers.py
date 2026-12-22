@@ -18,6 +18,7 @@ from playnano.cli.actions import (
     analyze_pipeline_mode,
     play_pipeline_mode,
     process_pipeline_mode,
+    reproduce_mode,
 )
 
 logger = logging.getLogger(__name__)
@@ -118,8 +119,8 @@ def handle_process(args: argparse.Namespace) -> None:
         Parsed options: ``input_file``, ``channel``, ``processing``,
         ``processing_file``, ``export``, ``make_gif``, ``make_video``,
         ``make_sequence``, ``output_folder``, ``output_name``,
-        ``scale_bar_nm``, ``zmin``, ``zmax``, ``draw_ts``, ``cmap``, ``fps``
-        and ``square_pixels``.
+        ``scale_bar_nm``, ``zmin``, ``zmax``, ``draw_ts``, ``cmap``, ``fps``,
+        ``square_pixels`` and ``no_provenance``.
     """
     try:
         process_pipeline_mode(
@@ -140,6 +141,7 @@ def handle_process(args: argparse.Namespace) -> None:
             cmap=args.cmap,
             fps=args.fps,
             square_pixels=args.square_pixels,
+            write_provenance=not args.no_provenance,
         )
     except Exception as e:
         _exit_with_error(e)
@@ -195,5 +197,22 @@ def handle_analyze(args: argparse.Namespace) -> None:
             output_name=args.output_name,
             square_pixels=args.square_pixels,
         )
+    except Exception as e:
+        _exit_with_error(e)
+
+
+def handle_reproduce(args: argparse.Namespace) -> None:
+    """
+    Run ``playnano reproduce``: print how to re-make a provenance file's exports.
+
+    Calls :func:`playnano.cli.actions.reproduce_mode`.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed options: ``provenance_file`` and ``workflow_file``.
+    """
+    try:
+        reproduce_mode(args.provenance_file, args.workflow_file)
     except Exception as e:
         _exit_with_error(e)

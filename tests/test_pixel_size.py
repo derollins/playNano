@@ -984,4 +984,5 @@ def test_spm_processed_exported_and_reloaded(
         assert pixel_size_x == pytest.approx(1000 / 512)
         assert pixel_size_y == pytest.approx(expected_y_nm)
     assert bool(_warnings(caplog, "pixels are not square")) is not square_pixels
-    assert reloaded.provenance["processing"]["steps"][0]["name"] == "remove_plane"
+    processing = reloaded.provenance["processing"]
+    assert processing["steps_in_input_file"][0]["name"] == "remove_plane"

@@ -119,9 +119,12 @@ made. Before the first step, the pipeline:
   ``stack.masks``.
 
 This also applies to the **Apply Filters (F)** button in the GUI. A stack whose
-provenance lists processing steps but which has no raw data (for example one loaded
-from an OME-TIFF bundle) is processed from its current data, with a warning, and the
-earlier step records are kept in ``stack.provenance["processing"]["earlier_steps"]``.
+provenance lists processing steps but which has no raw data (for example a slice,
+``stack[10:40]``, of a processed stack) is processed from its current data, with a
+warning, and the earlier step records are kept in
+``stack.provenance["processing"]["earlier_steps"]``. A stack loaded from an OME-TIFF
+file, or another file without its raw layer, lists the steps already in its data in
+``steps_in_input_file`` instead.
 
 Because each run starts from ``stack.processed["raw"]``, data set by hand with
 ``stack.data = ...`` after a run is not what the next run processes: make a new
@@ -218,8 +221,12 @@ Provenance information is stored in ``stack.provenance["processing"]`` (see
 - ``keys_by_name`` — maps operation names to their snapshot keys.
 - ``custom_steps`` — the custom steps used in the run (see `Custom steps`_), or an
   empty list.
-- ``earlier_steps`` — only for stacks processed again without raw data (see
-  `Running a pipeline again`_).
+- ``earlier_steps`` — only for stacks processed again without raw data, such as a
+  slice (see `Running a pipeline again`_).
+- ``steps_in_input_file`` and ``steps_not_applied`` — only for stacks loaded from a
+  playNano OME-TIFF, NPZ or HDF5 file: the steps already in its data (including
+  ``earlier_steps``, which are in its raw layer too), or, for a file of raw data, the
+  steps that were not applied to it.
 
 This ensures all transformations are traceable and reproducible.
 

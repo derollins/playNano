@@ -71,6 +71,7 @@ def process_pipeline_mode(
     cmap: str = DEFAULT_CMAP,
     fps: float = 5.0,
     square_pixels: bool = False,
+    write_provenance: bool = True,
 ) -> None:
     """
     Process a stack, then export it as files, a GIF, videos and/or images.
@@ -127,6 +128,9 @@ def process_pipeline_mode(
     square_pixels : bool, optional
         Resample non-square pixels to square pixels when loading (see
         :func:`playnano.io.loader.load_afm_stack`). Default is False.
+    write_provenance : bool, optional
+        Write a provenance file beside each export (see
+        :mod:`playnano.io.provenance`). Default is True.
 
     Raises
     ------
@@ -172,7 +176,13 @@ def process_pipeline_mode(
         ):
             export_raw = export_raw[1:-1]
         formats = [tok.strip() for tok in export_raw.split(",") if tok.strip()]
-        export_bundles(afm_stack, output_folder, output_name, formats)
+        export_bundles(
+            afm_stack,
+            output_folder,
+            output_name,
+            formats,
+            write_provenance=write_provenance,
+        )
 
     # 4) GIF
     export_gif(
@@ -187,6 +197,7 @@ def process_pipeline_mode(
         draw_ts=draw_ts,
         cmap_name=cmap,
         fps=fps,
+        write_provenance=write_provenance,
     )
 
     # 5) Video Export
@@ -206,6 +217,7 @@ def process_pipeline_mode(
                 draw_ts=draw_ts,
                 cmap_name=cmap,
                 fps=fps,
+                write_provenance=write_provenance,
             )
     # 6) Image Sequence Export
     export_image_sequence(
@@ -219,6 +231,7 @@ def process_pipeline_mode(
         zmax=zmax,
         draw_ts=draw_ts,
         cmap_name=cmap,
+        write_provenance=write_provenance,
     )
 
 
@@ -348,6 +361,62 @@ def analyze_pipeline_mode(
             "Analysis ran, but these files could not be written: "
             + ", ".join(str(p) for p in failed)
         )
+
+
+def reproduce_mode(provenance_file: str, workflow_file: str | None = None) -> None:
+    """
+    Print the commands that re-make the exports listed in a provenance file.
+
+    This is ``playnano reproduce``. It checks the record first: custom steps
+    cannot be re-run, and packages that supplied steps but are missing or at
+    another version are listed as warnings.
+
+    Parameters
+    ----------
+    provenance_file : str
+        A ``<name>_provenance.yaml`` file written beside an export, or a JSON
+        file from :meth:`~playnano.afm_stack.AFMImageStack.export_processing_log`.
+    workflow_file : str or None, optional
+        Also write the processing and analysis steps to this YAML file. A
+        processing log has no ``filters`` list, so for one the file is written
+        anyway, as ``<name>_workflow.yaml`` beside it.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the provenance file does not exist.
+    ValueError
+        If it cannot be read, or its processing used custom steps.
+    """
+    from playnano.io import provenance
+
+    contents = provenance.read_provenance_file(provenance_file)
+    custom_steps = provenance.custom_step_names(contents)
+    if custom_steps:
+        raise ValueError(
+            "The processing used custom steps, which cannot be re-run from a file: "
+            f"{', '.join(custom_steps)}. Package them as a plugin, or re-run the "
+            "Python code that added them."
+        )
+    for message in provenance.package_differences(contents):
+        logger.warning(message)
+    for note in provenance.rerun_notes(contents):
+        logger.warning(note)
+    provenance_path = Path(provenance_file)
+    if workflow_file is None and "filters" not in contents:
+        workflow_file = str(
+            provenance_path.with_name(f"{provenance_path.stem}_workflow.yaml")
+        )
+    workflow_path: str | Path = provenance_path
+    if workflow_file is not None:
+        workflow_path = provenance.write_workflow_file(contents, workflow_file)
+        print(f"Wrote the processing and analysis steps to {workflow_path}")
+    print(
+        "To re-make the processed exports in a folder "
+        f"'{provenance.RERUN_OUTPUT_FOLDER}':"
+    )
+    for command in provenance.rerun_commands(contents, workflow_path):
+        print(f"  {command}")
 
 
 #: Playback rate used when a stack has no usable frame timing, or when its
@@ -1126,7 +1195,10 @@ class Wizard:
             formats = [fmt.strip().lower() for fmt in fmt_str.split(",") if fmt.strip()]
             try:
                 export_bundles(
-                    afm_stack_local, self.output_folder, self.output_name, formats
+                    afm_stack_local,
+                    self.output_folder,
+                    self.output_name,
+                    formats,
                 )
             except ValueError as e:
                 self.io.say(f"Export failed: {e}")

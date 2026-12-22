@@ -134,6 +134,7 @@ def test_handler_errors_include_traceback_only_at_debug(
         input_file="in.h5",
         channel="height_trace",
         square_pixels=False,
+        no_provenance=False,
         processing=None,
         processing_file=None,
         analysis_steps="count_nonzero",

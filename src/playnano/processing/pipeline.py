@@ -814,14 +814,20 @@ class ProcessingPipeline:
         if "raw" not in stack.processed:
             earlier_steps = processing_provenance.get("steps")
             if earlier_steps:
-                logger.warning(
-                    "This stack was processed before (%d steps recorded) but has no "
-                    "raw data, so processing continues from the processed data. "
-                    "The earlier steps are kept in "
-                    "provenance['processing']['earlier_steps'].",
-                    len(earlier_steps),
-                )
-                processing_provenance["earlier_steps"] = copy.deepcopy(earlier_steps)
+                # A slice of an unprocessed stack records only the slice: no
+                # processing is lost, so there is nothing to warn about.
+                if any(step.get("added_by") != "slice" for step in earlier_steps):
+                    logger.warning(
+                        "This stack was processed before (%d steps recorded) but "
+                        "has no raw data, so processing continues from the "
+                        "processed data. The earlier steps are kept in "
+                        "provenance['processing']['earlier_steps'].",
+                        len(earlier_steps),
+                    )
+                # Add to steps kept by an earlier slice or run, in order.
+                processing_provenance["earlier_steps"] = list(
+                    processing_provenance.get("earlier_steps") or []
+                ) + copy.deepcopy(earlier_steps)
             stack.processed["raw"] = stack.data.copy()
             return
         metadata_before_edit = stack.state_backups.pop(
@@ -912,15 +918,21 @@ class ProcessingPipeline:
             name = step_record["name"]
             if key := step_record.get("processed_key") or step_record.get("mask_key"):
                 keys_by_name[name].append(key)
+        # Steps kept from before a slice or an earlier run count too: they are
+        # part of what made the data.
+        all_steps = list(processing_provenance.get("earlier_steps") or [])
+        all_steps += processing_provenance["steps"]
+        for step_record in all_steps:
+            name = step_record["name"]
             source = step_record.get("source")
             if source == "custom":
                 if name not in custom_steps:
                     custom_steps[name] = {
                         "name": name,
-                        "kind": step_record["step_type"],
-                        "function": step_record["function"],
-                        "version": step_record["version"],
-                        "code_sha256": step_record["code_sha256"],
+                        "kind": step_record.get("step_type"),
+                        "function": step_record.get("function"),
+                        "version": step_record.get("version"),
+                        "code_sha256": step_record.get("code_sha256"),
                     }
             elif source is not None:
                 packages.setdefault(source, step_record.get("source_version"))

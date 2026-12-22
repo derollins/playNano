@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from matplotlib import colormaps as cm
 
+from playnano.io.provenance import write_provenance_sidecar_safely
 from playnano.io.render_utils import (
     DEFAULT_FONT_SCALE,
     render_frame,
@@ -194,6 +195,7 @@ def export_video(
     draw_scale: bool = True,
     cmap_name: str = DEFAULT_CMAP,
     font_scale: float = DEFAULT_FONT_SCALE,
+    write_provenance: bool = True,
 ) -> None:
     """
     Export a stack as an annotated video.
@@ -202,6 +204,10 @@ def export_video(
     ``_filtered`` is added to the name when processed data is exported, that
     is when ``raw`` is False and the stack has processed layers other than
     ``"raw"``.
+
+    A provenance file, ``<name>_provenance.yaml``, is written beside the output
+    unless ``write_provenance`` is False (see
+    :func:`playnano.io.provenance.write_provenance_sidecar`).
 
     Parameters
     ----------
@@ -246,6 +252,8 @@ def export_video(
     font_scale : float, optional
         Size of the annotation text for a frame 512 pixels high; scaled with the
         rendered frame height. Default is 2.0.
+    write_provenance : bool, optional
+        Write the provenance file. Default is True.
 
     Raises
     ------
@@ -292,3 +300,20 @@ def export_video(
         font_scale=font_scale,
     )
     logger.debug(f"[export] Video written to {video_path}")
+    if not write_provenance:
+        return
+    write_provenance_sidecar_safely(
+        video_path,
+        afm_stack,
+        {
+            "format": fmt,
+            "cmap": cmap_name,
+            "zmin": zmin,
+            "zmax": zmax,
+            "fps": fps,
+            "scale_bar_nm": bar_nm if draw_scale else None,
+            "draw_timestamp": draw_ts,
+            "font_scale": font_scale,
+            "raw": raw,
+        },
+    )

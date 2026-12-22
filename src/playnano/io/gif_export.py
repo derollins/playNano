@@ -11,6 +11,7 @@ from pathlib import Path
 from matplotlib import colormaps as cm
 from PIL import Image
 
+from playnano.io.provenance import write_provenance_sidecar_safely
 from playnano.io.render_utils import (
     DEFAULT_FONT_SCALE,
     render_frame,
@@ -167,6 +168,7 @@ def export_gif(
     draw_ts: bool = True,
     draw_scale: bool = True,
     font_scale: float = DEFAULT_FONT_SCALE,
+    write_provenance: bool = True,
 ) -> None:
     """
     Export a stack as an annotated, animated GIF.
@@ -175,6 +177,10 @@ def export_gif(
     ``_filtered`` is added to the name when processed data is exported, that
     is when ``raw`` is False and the stack has processed layers other than
     ``"raw"``.
+
+    A provenance file, ``<name>_provenance.yaml``, is written beside the output
+    unless ``write_provenance`` is False (see
+    :func:`playnano.io.provenance.write_provenance_sidecar`).
 
     Parameters
     ----------
@@ -217,6 +223,8 @@ def export_gif(
     font_scale : float, optional
         Size of the annotation text for a frame 512 pixels high; scaled with the
         rendered frame height. Default is 2.0.
+    write_provenance : bool, optional
+        Write the provenance file. Default is True.
 
     Raises
     ------
@@ -258,3 +266,20 @@ def export_gif(
         fps=fps,
     )
     logger.debug(f"[export] GIF written to {gif_path}")
+    if not write_provenance:
+        return
+    write_provenance_sidecar_safely(
+        gif_path,
+        afm_stack,
+        {
+            "format": "gif",
+            "cmap": cmap_name,
+            "zmin": zmin,
+            "zmax": zmax,
+            "fps": fps,
+            "scale_bar_nm": bar_nm if draw_scale else None,
+            "draw_timestamp": draw_ts,
+            "font_scale": font_scale,
+            "raw": raw,
+        },
+    )

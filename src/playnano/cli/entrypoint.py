@@ -11,6 +11,7 @@ from playnano.cli.handlers import (
     handle_analyze,
     handle_play,
     handle_process,
+    handle_reproduce,
     handle_wizard,
 )
 from playnano.errors import LoadError
@@ -319,6 +320,11 @@ def main() -> None:
         help="Export video(s); optionally specify comma-separated formats (default: mp4). Supported: mp4, avi.",  # noqa
     )
     process_parser.add_argument(
+        "--no-provenance",
+        action="store_true",
+        help="Do not write <name>_provenance.yaml beside the exported files.",
+    )
+    process_parser.add_argument(
         "--output-folder",
         type=str,
         help="Folder to write bundles and/or GIF (default='./output').",
@@ -427,6 +433,25 @@ def main() -> None:
         "--output-name", type=str, help="Base name for output files (no extension)."
     )
     analyze_parser.set_defaults(func=handle_analyze)
+
+    reproduce_parser = subparsers.add_parser(
+        "reproduce",
+        help="Print the commands that re-make the exports in a provenance file.",
+    )
+    reproduce_parser.add_argument(
+        "provenance_file",
+        type=str,
+        help=(
+            "A <name>_provenance.yaml file written beside an export, or a "
+            "processing log written by export_processing_log."
+        ),
+    )
+    reproduce_parser.add_argument(
+        "--workflow-file",
+        type=str,
+        help="Also write the processing and analysis steps to this YAML file.",
+    )
+    reproduce_parser.set_defaults(func=handle_reproduce)
 
     parser_env = subparsers.add_parser("env-info", help="Print environment info")
     parser_env.set_defaults(func=lambda args: print_env_info())
