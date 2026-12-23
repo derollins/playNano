@@ -600,8 +600,7 @@ An example, with the full record shortened:
    # What went in, what was done to it and what came out.
    # 'filters' and 'analysis' can be given to --processing-file and
    # --analysis-file. To re-make the processed files in a folder
-   # 'reproduced', run from this folder ('playnano reproduce'
-   # checks the file first):
+   # 'reproduced', run from this folder:
    #   playnano process /data/sample_0.h5-jpk --channel height_trace --processing-file demo_filtered_provenance.yaml --export h5 --make-gif --cmap afm_brown --zmin auto --zmax auto --fps 5.0 --scale-bar-nm 100 --output-folder reproduced --output-name demo
 
    schema_version: 1

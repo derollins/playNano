@@ -1127,8 +1127,7 @@ def _header(document: dict[str, Any], path: Path) -> str:
         "# What went in, what was done to it and what came out.",
         "# 'filters' and 'analysis' can be given to --processing-file and",
         "# --analysis-file. To re-make the processed files in a folder",
-        f"# '{RERUN_OUTPUT_FOLDER}', run from this folder ('playnano reproduce'",
-        "# checks the file first):",
+        f"# '{RERUN_OUTPUT_FOLDER}', run from this folder:",
     ]
     lines += [f"#   {command}" for command in rerun_commands(document, path.name)]
     if document.get("custom_steps_not_rerun"):
