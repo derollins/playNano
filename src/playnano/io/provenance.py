@@ -938,6 +938,21 @@ def _without_timestamp(environment: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _software_versions(environment: dict[str, Any] | None) -> dict[str, Any]:
+    """
+    Return the Python and package versions of an environment record, for comparing.
+
+    ``timestamp`` and ``platform`` are left out: the platform includes the
+    operating system's kernel release, which a routine system update changes
+    without changing the software that processed the data.
+    """
+    return {
+        key: value
+        for key, value in (environment or {}).items()
+        if key not in ("timestamp", "platform")
+    }
+
+
 def _same_record_key(
     document: dict[str, Any], details: dict[str, Any], output: dict[str, Any]
 ) -> str:
@@ -958,11 +973,13 @@ def _same_record_key(
     str
         The schema version, input, data exported (channel, pixel sizes, frames;
         not whether it was raw), acquisition, the processing and analysis
-        steps without the time each ran, and the software that processed and
-        exported the data (``environment`` and ``export_environment``, without
-        their times), as JSON text, so that NaN values compare equal. The
-        file has one ``details`` record, so exports made with other versions
-        cannot share it.
+        steps without the time each ran, and the Python and package versions
+        that processed and exported the data (``environment`` and
+        ``export_environment``, without ``timestamp`` and ``platform``), as JSON
+        text, so that NaN values compare equal. The file has one ``details``
+        record, so exports made with other versions cannot share it; the
+        platform is still recorded, but an operating system update does not
+        stop exports sharing the file.
     """
 
     def steps_without_timestamps(section: dict[str, Any] | None) -> dict[str, Any]:
@@ -988,9 +1005,9 @@ def _same_record_key(
         "acquisition": details.get("acquisition"),
         "processing": steps_without_timestamps(details.get("processing")),
         "analysis": steps_without_timestamps(details.get("analysis")),
-        "environment": _without_timestamp(details.get("environment")),
+        "environment": _software_versions(details.get("environment")),
         # Left out of the file when it is the same as the environment.
-        "export_environment": _without_timestamp(
+        "export_environment": _software_versions(
             details.get("export_environment") or details.get("environment")
         ),
     }

@@ -916,11 +916,16 @@ def test_raw_and_processed_exports_share_one_file(tmp_path):
     ProcessingPipeline(stack).add_mask("mask_threshold", threshold=0.5).run()
     export_gif(stack, True, tmp_path, "run", 50)
     export_bundles(stack, tmp_path, "run", ["npz"], raw=True)
-    outputs = _read_yaml(tmp_path / "run_provenance.yaml")["outputs"]
+    path = tmp_path / "run_provenance.yaml"
+    outputs = _read_yaml(path)["outputs"]
     assert [(output["file"], output["data"]["raw"]) for output in outputs] == [
         ("run.gif", False),
         ("run.npz", True),
     ]
+    contents = read_provenance_file(path)
+    assert "Exports of raw data are not re-made" in " ".join(rerun_notes(contents))
+    (command,) = rerun_commands(contents, "steps.yaml")
+    assert "--export" not in command and "--make-gif" in command
 
 
 def test_rerun_command_has_colour_and_z_range(processed_stack, tmp_path):
@@ -991,3 +996,149 @@ def test_slicing_leaves_the_stack_unchanged():
     np.testing.assert_array_equal(stack.data, data)
     assert len(stack.frame_metadata) == len(data)
     assert json.dumps(stack.provenance, sort_keys=True, default=str) == provenance
+
+
+def _environment_with(**changes):
+    """Return a function giving the current environment with some values changed."""
+    from playnano.utils.system_info import gather_environment_info
+
+    def changed_environment():
+        """Return the environment with the changes applied."""
+        return {**gather_environment_info(), **changes}
+
+    return changed_environment
+
+
+def _export_twice(tmp_path, processing_environment=None, export_environment=None):
+    """Export a GIF, then an NPZ with the same name in the given environments."""
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")[:2]
+    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    export_gif(stack, True, tmp_path, "run", 50)
+    patches = []
+    if processing_environment:
+        patches.append(
+            mock.patch(
+                "playnano.processing.pipeline.gather_environment_info",
+                processing_environment,
+            )
+        )
+    if export_environment:
+        patches.append(
+            mock.patch(
+                "playnano.io.provenance.gather_environment_info", export_environment
+            )
+        )
+    for patch in patches:
+        patch.start()
+    try:
+        again = load_afm_stack(SAMPLE_FILE, channel="height_trace")[:2]
+        ProcessingPipeline(again).add_filter("remove_plane").run()
+        export_bundles(again, tmp_path, "run", ["npz"])
+    finally:
+        for patch in patches:
+            patch.stop()
+    return _read_yaml(tmp_path / "run_filtered_provenance.yaml")
+
+
+def test_other_platform_still_shares_file(tmp_path, caplog):
+    """Test that an operating system update alone does not replace the file."""
+    other_platform = _environment_with(platform="Linux-9.9.9-x86_64")
+    with caplog.at_level(logging.WARNING, logger="playnano.io.provenance"):
+        provenance = _export_twice(tmp_path, other_platform, other_platform)
+    assert [output["file"] for output in provenance["outputs"]] == [
+        "run_filtered.gif",
+        "run_filtered.npz",
+    ]
+    assert provenance["details"]["environment"]["platform"] == "Linux-9.9.9-x86_64"
+    assert "Replacing" not in caplog.text
+
+
+def test_other_processing_environment_replaces_file(tmp_path, caplog):
+    """Test that processing with another NumPy version alone replaces the file."""
+    with caplog.at_level(logging.WARNING, logger="playnano.io.provenance"):
+        provenance = _export_twice(
+            tmp_path, processing_environment=_environment_with(numpy_version="0.0.1")
+        )
+    assert [output["file"] for output in provenance["outputs"]] == ["run_filtered.npz"]
+    assert provenance["details"]["environment"]["numpy_version"] == "0.0.1"
+    assert "software versions" in caplog.text
+
+
+def test_other_export_environment_replaces_file(tmp_path, caplog):
+    """Test that exporting with another NumPy version alone replaces the file."""
+    with caplog.at_level(logging.WARNING, logger="playnano.io.provenance"):
+        provenance = _export_twice(
+            tmp_path, export_environment=_environment_with(numpy_version="0.0.1")
+        )
+    assert [output["file"] for output in provenance["outputs"]] == ["run_filtered.npz"]
+    details = provenance["details"]
+    assert details["export_environment"]["numpy_version"] == "0.0.1"
+    assert details["environment"]["numpy_version"] != "0.0.1"
+    assert "software versions" in caplog.text
+
+
+def test_slicing_and_processing_twice_keeps_every_step():
+    """Test that slice, process, slice, process keeps every earlier step in order."""
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")[0:4]
+    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    part = stack[1:3]
+    ProcessingPipeline(part).add_filter("zero_mean").run()
+    processing = part.provenance["processing"]
+    earlier = [
+        (step["name"], step.get("params") or {}) for step in processing["earlier_steps"]
+    ]
+    assert earlier == [
+        ("select_frame_range", {"start": 0, "end": 4}),
+        ("remove_plane", {}),
+        ("select_frame_range", {"start": 1, "end": 3}),
+    ]
+    assert [step["name"] for step in processing["steps"]] == ["zero_mean"]
+
+
+def test_ome_tiff_saved_and_loaded_twice_keeps_applied_steps(processed_stack, tmp_path):
+    """Test that steps_in_input_file survives saving and loading an OME-TIFF twice."""
+    save_ome_tiff_stack(tmp_path / "first.ome.tif", processed_stack)
+    first = load_afm_stack(tmp_path / "first.ome.tif")
+    ProcessingPipeline(first).add_filter("zero_mean").run()
+    save_ome_tiff_stack(tmp_path / "second.ome.tif", first)
+    second = load_afm_stack(tmp_path / "second.ome.tif")
+    processing = second.provenance["processing"]
+    assert [step["name"] for step in processing["steps_in_input_file"]] == [
+        "select_frame_range",
+        "remove_plane",
+        "zero_mean",
+    ]
+    assert processing["steps"] == []
+
+
+def test_file_without_saved_data_is_taken_as_processed(processed_stack, tmp_path):
+    """Test that a file saved before saved_data was recorded counts as processed."""
+    save_npz_bundle(tmp_path / "new.npz", processed_stack, raw=True)
+    with np.load(tmp_path / "new.npz", allow_pickle=False) as contents:
+        arrays = {name: contents[name] for name in contents.files}
+    provenance = json.loads(str(arrays["provenance_json"]))
+    del provenance["saved_data"]
+    arrays["provenance_json"] = np.array(json.dumps(provenance))
+    np.savez(tmp_path / "old.npz", **arrays)
+    old_processing = load_afm_stack(tmp_path / "old.npz").provenance["processing"]
+    new_processing = load_afm_stack(tmp_path / "new.npz").provenance["processing"]
+    assert "steps_not_applied" not in old_processing
+    assert new_processing["steps_not_applied"][-1]["name"] == "remove_plane"
+    kept = old_processing["steps"] + old_processing.get("steps_in_input_file", [])
+    assert "remove_plane" in [step["name"] for step in kept]
+
+
+def test_analysis_parameters_reach_provenance_and_workflow(processed_stack, tmp_path):
+    """Test that an analysis step's parameters are in the file and workflow file."""
+    analysis = AnalysisPipeline()
+    analysis.add("log_blob_detection", min_sigma=2.0, threshold=0.05)
+    analysis.run(processed_stack)
+    export_gif(processed_stack, True, tmp_path, "movie", 50)
+    path = tmp_path / "movie_filtered_provenance.yaml"
+    assert _read_yaml(path)["analysis"] == [
+        {"name": "log_blob_detection", "min_sigma": 2.0, "threshold": 0.05}
+    ]
+    workflow = write_workflow_file(read_provenance_file(path), tmp_path / "steps.yaml")
+    assert parse_analysis_file(str(workflow)) == [
+        ("log_blob_detection", {"min_sigma": 2.0, "threshold": 0.05})
+    ]

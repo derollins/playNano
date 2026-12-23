@@ -62,11 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SHA-256 hash, export settings (colour map, z-range, frame rate, scale bar, timestamps, raw or processed) and the
   frames exported, and the software versions. The full record (every step's version and source, acquisition details,
   environment) follows under `details`. Exports with the same name share one file, also across runs; a later export of
-  another input, channel, frames, processing, analysis or software versions replaces it, with a warning. An image
-  sequence lists only the images it wrote. A failure writing it is logged as a warning and does not stop the export,
-  and the input file is hashed once per run. Written from the CLI, the
-  wizard, the GUI and the `export_*` functions; `playnano.io.provenance` has the functions. See "Provenance file" in
-  the exporting docs (#162).
+  another input, channel, frames, processing, analysis or Python or package versions replaces it, with a warning (the
+  operating system is recorded but not compared). An image sequence lists only the images it wrote. A failure writing
+  it is logged as a warning and does not stop the export, and the input file is hashed once per run. Written from the
+  CLI, the wizard, the GUI and the `export_*` functions; `playnano.io.provenance` has the functions. See "Provenance
+  file" in the exporting docs (#162).
 - **Re-run a workflow from its provenance file.** A provenance file's `filters` and `analysis` lists have the layout of
   a processing file and an analysis file, so it can be given straight to `--processing-file` and `--analysis-file`.
   Custom steps (added with `fn=`) cannot be re-run and are listed separately. `playnano reproduce <file>` checks a

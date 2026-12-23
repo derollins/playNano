@@ -581,12 +581,13 @@ Exports with the same name share one provenance file: ``playnano process data.jp
 ``run_filtered.npz`` and ``run_filtered.gif``, and one ``run_filtered_provenance.yaml``
 listing all three. A later export with the same name, from the same run or a later
 one, adds itself to the file when the input file, channel, frames, processing,
-analysis and software versions are the same (the time each step ran is not
-compared); otherwise the file is replaced, with a warning.
+analysis and software versions (Python and packages) are the same; the time each
+step ran and the operating system are not compared. Otherwise the file is replaced,
+with a warning.
 
 An image sequence's entry lists the images that export wrote. Images left in the
 folder by an earlier export, for example of more frames, are not listed, and a
-warning names them.
+warning says how many there are and names the first.
 
 If the input is a folder, each frame file directly in it (``.jpk``, ``.spm``,
 ``.001`` ...) is hashed; other files, such as exports saved inside it, are left
