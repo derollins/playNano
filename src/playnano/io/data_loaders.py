@@ -50,6 +50,8 @@ def _attach_saved_provenance(
     bundle_type : str
         ``"npz"``, ``"h5"`` or ``"ome-tiff"``.
     """
+    saved = dict(saved)
+    saved_data = saved.pop("saved_data", None)
     merged = stack.provenance
     for key, value in saved.items():
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
@@ -59,6 +61,52 @@ def _attach_saved_provenance(
     merged.setdefault("bundle", {}).update(
         bundle_file=str(path), bundle_type=bundle_type
     )
+    _set_aside_steps_not_to_rerun(stack, saved_data)
+
+
+def _set_aside_steps_not_to_rerun(stack: AFMImageStack, saved_data: str | None) -> None:
+    """
+    Move saved processing steps that must not run again out of ``steps``.
+
+    ``earlier_steps`` (steps from before a slice or an earlier run) are always
+    already in the file's data, raw layer included, so they move to
+    ``processing["steps_in_input_file"]``. For ``steps``:
+
+    - a pipeline run on a loaded stack starts from ``stack.processed["raw"]``
+      when the file has it (NPZ and HDF5 files of processed data), so the
+      steps can run again from it and stay in ``steps``;
+    - if the file holds processed data without the raw layer (OME-TIFF files,
+      or a slice saved as a file), the steps are already in the data and move
+      to ``steps_in_input_file`` too;
+    - if the file holds raw data (an export with ``raw=True``), the steps were
+      never applied to it and move to ``processing["steps_not_applied"]``.
+
+    Parameters
+    ----------
+    stack : AFMImageStack
+        The loaded stack; its provenance is changed in place.
+    saved_data : str or None
+        ``"raw"`` or ``"processed"`` as recorded when the file was saved; None
+        for files saved before this was recorded, taken as processed.
+    """
+    processing = stack.provenance.get("processing")
+    if not processing:
+        return
+    in_input_file = list(processing.pop("earlier_steps", None) or [])
+    steps = list(processing.get("steps") or [])
+    if steps and not (saved_data != "raw" and "raw" in stack.processed):
+        if saved_data == "raw":
+            processing["steps_not_applied"] = (
+                list(processing.get("steps_not_applied") or []) + steps
+            )
+        else:
+            in_input_file += steps
+        processing["steps"] = []
+        processing["keys_by_name"] = {}
+    if in_input_file:
+        processing["steps_in_input_file"] = (
+            list(processing.get("steps_in_input_file") or []) + in_input_file
+        )
 
 
 #: The only pickle globals an object array of text needs: NumPy's array
@@ -226,8 +274,6 @@ def load_npz_bundle(path: Path, channel: str = "height_trace") -> AFMImageStack:
     if state_backups is not None:
         stack.state_backups = state_backups
 
-    _attach_saved_provenance(stack, provenance, path, "npz")
-
     # Processed and mask layers
     for key in arrs:
         if key.startswith("processed__"):
@@ -236,6 +282,9 @@ def load_npz_bundle(path: Path, channel: str = "height_trace") -> AFMImageStack:
         elif key.startswith("masks__"):
             mask = key.split("__", 1)[1]
             stack.masks[mask] = arrs[key].astype(bool)
+
+    # After the layers: whether the file has raw data decides where steps go.
+    _attach_saved_provenance(stack, provenance, path, "npz")
 
     return stack
 

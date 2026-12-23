@@ -36,7 +36,8 @@ OME-TIFF the step changes nothing and logs a warning.
 Leave incomplete frames out before aligning or cropping (``intersection_crop``
 and ``crop_square`` treat the missing lines like alignment padding and crop them
 from every frame), with the ``drop_frames`` or ``drop_final_frames`` processing
-step. Slicing the stack also works, but gives a new stack with no provenance.
+step. Slicing the stack also works, and records the slice as a
+``select_frame_range`` step.
 
 .. code-block:: python
 

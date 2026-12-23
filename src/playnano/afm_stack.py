@@ -8,9 +8,9 @@ The tables of built-in steps (``FILTER_MAP``, ``MASK_MAP``, ``MASK_FILTERS_MAP``
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,7 @@ from playnano.processing.registry import (  # noqa: F401 (kept for old imports)
 )
 from playnano.utils.decorators import takes_frame_metadata
 from playnano.utils.io_utils import FRAME_METADATA_KEYS
-from playnano.utils.time_utils import normalise_timestamps
+from playnano.utils.time_utils import normalise_timestamps, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +133,71 @@ def _checked_frame_output(
             f"of {'booleans' if mask else 'numbers'}."
         )
     return arr
+
+
+def _slice_provenance(
+    provenance: dict[str, Any], slice_indices: tuple[int, int, int]
+) -> dict[str, Any]:
+    """
+    Return the provenance for a slice of a stack: its parent's, plus the slice.
+
+    Parameters
+    ----------
+    provenance : dict
+        The parent stack's provenance.
+    slice_indices : tuple of int
+        ``(start, stop, step)`` from :meth:`slice.indices`.
+
+    Returns
+    -------
+    dict
+        A copy of ``provenance`` without ``analysis`` (its results describe the
+        parent's frames), whose processing steps end with a record of the
+        slice: ``select_frame_range`` with ``start`` and ``end`` when the step
+        is 1 and the slice is not empty, otherwise a custom step
+        ``frame_slice``, which cannot be re-run from a file. The record has
+        ``"added_by": "slice"``.
+    """
+    sliced = copy.deepcopy(
+        {key: value for key, value in provenance.items() if key != "analysis"}
+    )
+    processing = sliced.setdefault("processing", {})
+    steps = processing.setdefault("steps", [])
+    start, stop, step = slice_indices
+    if step == 1 and start < stop:
+        record = {
+            "name": "select_frame_range",
+            "params": {"start": start, "end": stop},
+            "step_type": "stack_edit",
+            "source": "playnano",
+        }
+    else:
+        record = {
+            "name": "frame_slice",
+            "params": {"start": start, "stop": stop, "step": step},
+            "step_type": "custom",
+            "source": "custom",
+        }
+        custom_steps = processing.setdefault("custom_steps", [])
+        if not any(entry.get("name") == "frame_slice" for entry in custom_steps):
+            custom_steps.append(
+                {
+                    "name": "frame_slice",
+                    "kind": "custom",
+                    "function": None,
+                    "version": None,
+                    "code_sha256": None,
+                }
+            )
+    steps.append(
+        {
+            "index": len(steps) + 1,
+            **record,
+            "timestamp": utc_now_iso(),
+            "added_by": "slice",
+        }
+    )
+    return sliced
 
 
 def _first_frame_pixel_size(
@@ -403,8 +468,8 @@ class AFMImageStack:
             "frame metadata. Before aligning frames or tracking particles, keep "
             "only frames with one pixel size. To keep the longest run (%s), add "
             'this processing step: "select_frame_range:start=%d,end=%d", which '
-            "is recorded in the provenance. In Python, stack[%d:%d] also works but "
-            "gives a new stack with no provenance.",
+            "is recorded in the provenance. In Python, stack[%d:%d] also works and "
+            "records the same step.",
             self.file_path.name,
             ", ".join(describe(run) for run in runs),
             longest_run_frames,
@@ -888,10 +953,14 @@ class AFMImageStack:
         idx : int or slice
             An integer (Python or NumPy) gives that frame. A
             slice gives a new stack with those frames and their metadata, the same
-            channel and file path, and no processed data, masks, results or
-            provenance. Its ``pixel_size_nm`` is its first frame's (this stack's,
-            if that frame does not record one). Its data is a view of this
-            stack's data.
+            channel and file path, and no processed data, masks or analysis
+            results. It keeps this stack's provenance (acquisition, processing
+            steps, environment), with the slice added as a last processing step,
+            so it can be traced and re-run: ``select_frame_range`` for a slice
+            with step 1, otherwise a custom step ``frame_slice``, which cannot be
+            re-run from a file. Its ``pixel_size_nm`` is its first frame's (this
+            stack's, if that frame does not record one). Its data is a view of
+            this stack's data.
 
         Returns
         -------
@@ -910,21 +979,30 @@ class AFMImageStack:
         if isinstance(idx, slice):
             sub_data = self.data[idx]
             sub_meta = self.frame_metadata[idx]
-            return AFMImageStack(
+            sub_stack = AFMImageStack(
                 data=sub_data,
                 pixel_size_nm=_first_frame_pixel_size(sub_meta, self.pixel_size_nm),
                 channel=self.channel,
                 file_path=self.file_path,
                 frame_metadata=sub_meta,
             )
+            sub_stack.provenance = _slice_provenance(
+                self.provenance, idx.indices(self.n_frames)
+            )
+            return sub_stack
         raise TypeError(f"Invalid index type: {type(idx).__name__}")
 
-    def export_processing_log(self, path: str) -> None:
+    def export_processing_log(self, path: str | Path) -> None:
         """
-        Save the environment and processing provenance as a JSON file.
+        Save the stack's provenance as a JSON file.
 
-        The file holds ``{"environment": ..., "processing": {"steps": ...,
-        "keys_by_name": ...}}`` from :attr:`provenance`.
+        The file has the same contents as the provenance file written beside
+        exports (see :func:`playnano.io.provenance.build_export_provenance`),
+        without export settings: ``schema_version``, ``input`` (path and
+        SHA-256 hash), ``data``, ``acquisition``, ``processing``, ``analysis``
+        (if analysis was run), ``environment`` and ``export_environment``.
+        ``environment`` and ``processing`` are at the top level, as in files
+        written by earlier versions.
 
         Parameters
         ----------
@@ -932,18 +1010,14 @@ class AFMImageStack:
             File to write. Its folder is created if missing; an existing file is
             overwritten.
         """
-        from playnano.analysis.utils.common import NumpyEncoder
+        from playnano.io.provenance import build_export_provenance
 
-        record = {
-            "environment": self.provenance.get("environment", {}),
-            "processing": self.provenance.get("processing", {}),
-        }
-
-        dir = os.path.dirname(path)
-        if dir:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(record, f, indent=2, cls=NumpyEncoder)
+        record = build_export_provenance(self, export_settings=None)
+        record.pop("export_settings", None)
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(record, file, indent=2)
 
     def time_for_frame(self, idx: int) -> float:
         """

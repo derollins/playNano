@@ -25,6 +25,7 @@ import numpy as np
 import tifffile
 
 from playnano.afm_stack import AFMImageStack
+from playnano.io.provenance import write_provenance_sidecar_safely
 from playnano.utils.io_utils import (
     ensure_not_input_path,
     make_json_safe,
@@ -82,6 +83,31 @@ def _saved_pixel_size_nm(stack: AFMImageStack, raw: bool) -> float:
         backups = getattr(stack, "state_backups", None) or {}
         return float(backups.get("pixel_size_nm_before_edit", stack.pixel_size_nm))
     return float(stack.pixel_size_nm)
+
+
+def _provenance_to_save(stack: AFMImageStack, raw: bool) -> dict:
+    """
+    Return a copy of a stack's provenance to save in a file, saying what it holds.
+
+    Parameters
+    ----------
+    stack : AFMImageStack
+        The stack being saved.
+    raw : bool
+        True if the raw snapshot is saved rather than ``stack.data``.
+
+    Returns
+    -------
+    dict
+        A copy of ``stack.provenance`` with ``saved_data``: ``"raw"`` if the
+        file holds the raw snapshot (so the processing steps are not applied
+        to it), otherwise ``"processed"``. Used when the file is loaded again
+        (see :func:`playnano.io.data_loaders.load_npz_bundle`).
+    """
+    provenance = copy.deepcopy(stack.provenance)
+    saved_raw = raw and "raw" in stack.processed
+    provenance["saved_data"] = "raw" if saved_raw else "processed"
+    return provenance
 
 
 def save_ome_tiff_stack(
@@ -153,7 +179,7 @@ def save_ome_tiff_stack(
     data_5d = np.moveaxis(data_5d, (1, 2), (3, 4))
 
     # --- Metadata ---
-    provenance_clean = {k: copy.deepcopy(v) for k, v in afm_stack.provenance.items()}
+    provenance_clean = _provenance_to_save(afm_stack, raw)
     provenance_json = json.dumps(provenance_clean, default=str).encode("utf-8")
     processed_json = json.dumps(list(afm_stack.processed.keys())).encode("utf-8")
 
@@ -274,7 +300,7 @@ def save_npz_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) -
     # --- Core metadata ---
     # Text is stored as NumPy unicode arrays, not object arrays, so the bundle
     # can be read with allow_pickle=False (object arrays are pickled).
-    provenance_json = json.dumps(make_json_safe(stack.provenance))
+    provenance_json = json.dumps(make_json_safe(_provenance_to_save(stack, raw)))
 
     arrays = {
         "pixel_size_nm": np.array(_saved_pixel_size_nm(stack, raw), dtype=np.float32),
@@ -388,7 +414,7 @@ def save_h5_bundle(path: str | Path, stack: AFMImageStack, raw: bool = False) ->
         f.create_dataset("timestamps", data=timestamps)
 
         # --- JSON metadata ---
-        provenance_clean = make_json_safe(stack.provenance)
+        provenance_clean = make_json_safe(_provenance_to_save(stack, raw))
         provenance_json = json.dumps(provenance_clean).encode("utf-8")
 
         f.create_dataset("frame_metadata_json", data=np.bytes_(json.dumps(meta_src)))
@@ -414,6 +440,7 @@ def export_bundles(
     base_name: str,
     formats: list[str],
     raw: bool = False,
+    write_provenance: bool = True,
 ) -> None:
     """
     Save a stack in one or more of the formats OME-TIFF, NPZ and HDF5.
@@ -421,7 +448,9 @@ def export_bundles(
     Files are named ``<name>.ome.tif``, ``<name>.npz`` and ``<name>.h5``.
     ``_filtered`` is added to the name when processed data is saved, that is
     when ``raw`` is False and the stack has processed layers other than
-    ``"raw"``.
+    ``"raw"``. One provenance file, ``<name>_provenance.yaml``, lists every
+    file written unless ``write_provenance`` is False (see
+    :func:`playnano.io.provenance.write_provenance_sidecar`).
 
     Parameters
     ----------
@@ -438,6 +467,8 @@ def export_bundles(
     raw : bool, optional
         If True, save the unprocessed snapshot ``stack.processed["raw"]``. See
         :func:`save_npz_bundle`. Default is False.
+    write_provenance : bool, optional
+        Write the provenance file. Default is True.
 
     Raises
     ------
@@ -478,3 +509,12 @@ def export_bundles(
         save_npz_bundle(out_paths["npz"], afm_stack, raw)
     if "h5" in formats:
         save_h5_bundle(out_paths["h5"], afm_stack, raw)
+    if not write_provenance:
+        return
+    for export_format in ("tif", "npz", "h5"):
+        if export_format in formats:
+            write_provenance_sidecar_safely(
+                out_paths[export_format],
+                afm_stack,
+                {"format": export_format, "raw": raw},
+            )

@@ -340,7 +340,7 @@ def parse_processing_file(path: str) -> list[tuple[str, dict[str, object]]]:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"processing file not found: {path}")
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8")
 
     # Attempt to parse YAML first
     try:

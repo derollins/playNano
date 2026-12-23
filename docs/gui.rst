@@ -138,6 +138,10 @@ Export behaviour & filenames
   available.
 - **Data bundles**: (NPZ, OME-TIFF, HDF5) - exports include processing metadata, provenance information,
   and snapshots (raw + intermediate processed steps, when available).
+- **Provenance file**: every export also writes ``<name>_provenance.yaml`` beside it (inside the folder
+  for PNG frames), recording the input file, the processing steps, the export settings and the software
+  versions, with the ``playnano`` commands that re-make the export (see :ref:`export-provenance-file`).
+  The GUI always writes it; ``playnano process --no-provenance`` is the way to turn it off.
 
 Animated export annotations and frame rate
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

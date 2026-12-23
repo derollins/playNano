@@ -102,10 +102,10 @@ or in a processing file:
      - name: align_frames
 
 The step is recorded in the stack's provenance, and a later run starts again
-from all the raw frames. In Python, ``stack[34:387]`` also keeps those frames,
-but it gives a new stack with no provenance, so the selection is not recorded;
-prefer the step. Either way, the stack's ``pixel_size_nm`` becomes its new
-first frame's.
+from all the raw frames. In Python, ``stack[34:387]`` also keeps those frames and
+records the same step in the new stack's provenance, but the new stack has no
+raw data to start again from. Either way, the stack's ``pixel_size_nm`` becomes
+its new first frame's.
 
 Saving
 ------

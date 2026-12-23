@@ -158,19 +158,21 @@ def test_dependency_versions(pkg):
         assert f"{pkg}_version" not in info
 
 
-def test_playnano_not_installed():
-    """Test that playNano version is None if the package is not installed."""
+def test_playnano_version_is_the_package_version():
+    """Test that playnano_version is playnano.__version__, not installed metadata."""
+    import playnano
+
     with patch("importlib.metadata.version") as mock_version:
 
         def side_effect(pkg):
             if pkg == "playnano":
-                raise importlib.metadata.PackageNotFoundError
+                return "0.0.stale"
             return "1.0.0"
 
         mock_version.side_effect = side_effect
 
         info = gather_environment_info()
-        assert info["playnano_version"] is None
+        assert info["playnano_version"] == playnano.__version__
 
 
 def test_missing_dependency_skipped():

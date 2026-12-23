@@ -63,6 +63,16 @@ from playnano.processing.pipeline import ProcessingPipeline
 from playnano.utils.io_utils import normalize_to_uint8
 
 
+@pytest.fixture
+def no_provenance_file(monkeypatch):
+    """Stop exporters writing provenance files, for tests that mock the writing."""
+    for module in ("gif_export", "video_export", "image_sequence_export"):
+        monkeypatch.setattr(
+            f"playnano.io.{module}.write_provenance_sidecar_safely",
+            lambda *args, **kwargs: None,
+        )
+
+
 class DummyAFM:
     """A dummy AFMImageStack for testing purposes."""
 
@@ -867,7 +877,7 @@ def test_export_image_sequence_raises_on_invalid_format(tmp_path):
         )
 
 
-def test_video_export_uses_raw_data_when_raw_true(tmp_path):
+def test_video_export_uses_raw_data_when_raw_true(tmp_path, no_provenance_file):
     """export_video should pass processed['raw'] to create_* when raw=True."""
     stack = make_stack(has_raw=True)
 
@@ -886,7 +896,7 @@ def test_video_export_uses_raw_data_when_raw_true(tmp_path):
         assert np.array_equal(args[0], stack.processed["raw"])
 
 
-def test_gif_export_uses_raw_data_when_raw_true(tmp_path):
+def test_gif_export_uses_raw_data_when_raw_true(tmp_path, no_provenance_file):
     """export_gif should pass processed['raw'] to create_* when raw=True."""
     stack = make_stack(has_raw=True)
 
@@ -905,7 +915,7 @@ def test_gif_export_uses_raw_data_when_raw_true(tmp_path):
         assert np.array_equal(args[0], stack.processed["raw"])
 
 
-def test_gif_export_uses_stack_data_when_raw_false(tmp_path):
+def test_gif_export_uses_stack_data_when_raw_false(tmp_path, no_provenance_file):
     """export_gif should pass stack.data to create_* when raw=False."""
     stack = make_stack(has_raw=True)
 
@@ -924,7 +934,9 @@ def test_gif_export_uses_stack_data_when_raw_false(tmp_path):
         assert np.array_equal(args[0], stack.data)
 
 
-def test_image_sequence_export_uses_raw_data_when_raw_true(tmp_path):
+def test_image_sequence_export_uses_raw_data_when_raw_true(
+    tmp_path, no_provenance_file
+):
     """export_image_sequence should pass processed['raw'] to create_* when raw=True."""
     stack = make_stack(has_raw=True)
 
@@ -943,7 +955,9 @@ def test_image_sequence_export_uses_raw_data_when_raw_true(tmp_path):
         assert np.array_equal(args[0], stack.processed["raw"])
 
 
-def test_image_sequence_export_uses_stack_data_when_raw_false(tmp_path):
+def test_image_sequence_export_uses_stack_data_when_raw_false(
+    tmp_path, no_provenance_file
+):
     """export_image_sequence should pass stack.data to create_* when raw=False."""
     stack = make_stack(has_raw=True)
 
@@ -962,7 +976,7 @@ def test_image_sequence_export_uses_stack_data_when_raw_false(tmp_path):
         assert np.array_equal(args[0], stack.data)
 
 
-def test_video_export_uses_stack_data_when_raw_false(tmp_path):
+def test_video_export_uses_stack_data_when_raw_false(tmp_path, no_provenance_file):
     """export_video should pass stack.data to create_* when raw=False."""
     stack = make_stack(has_raw=True)
 
@@ -1057,7 +1071,7 @@ def test_get_loader_for_folder_picks_first_supported(tmp_path):
 
 
 @patch("playnano.io.gif_export.create_gif_with_scale_and_timestamp")
-def test_export_gif_calls_create(mock_gif):
+def test_export_gif_calls_create(mock_gif, no_provenance_file):
     """Test calls create_gif_with_scale_and_timestamp with correct parameters."""
     dummy = create_dummy_afm()
     export_gif(dummy, True, Path("."), "basename", scale_bar_nm=100, raw=False)
@@ -1886,7 +1900,9 @@ def test_ome_tif_export_and_reload_synthetic(tmp_path):
     ]
     prov = loaded.provenance
     print(prov)
-    assert prov["processing"]["steps"] == ["dummy_filter"]
+    # OME-TIFF has no raw layer: the steps are already in the data.
+    assert prov["processing"]["steps"] == []
+    assert prov["processing"]["steps_in_input_file"] == ["dummy_filter"]
 
 
 def test_ome_tif_export_from_real_resource(tmp_path, resource_path):

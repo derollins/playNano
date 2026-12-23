@@ -47,12 +47,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an ARIS recording zoomed in partway through), a warning names the runs of frames ("frames 0–9: 7.812 nm,
   frames 10–38: 1.172 nm") and gives the processing step that keeps the longest run, ready to paste
   (`"select_frame_range:start=10,end=39"`), which is recorded in the provenance (a Python slice such as
-  `stack[10:39]` also works but gives a new stack with no provenance). A change in the Y size
+  `stack[10:39]` also works and records the same step). A change in the Y size
   alone also counts (#155).
 - **`select_frame_range` stack edit**: keeps the frames from `start` up to, but not including, `end`; the partner of
   `drop_frame_range` (#155).
 - **`playnano.errors.ProcessingError`** (a step failed while a pipeline ran) and
   **`playnano.errors.StepParameterError`** (a step was given parameters it does not accept) (#150).
+- **A provenance file beside every export.** GIFs, videos, image sequences and OME-TIFF, NPZ and HDF5 files now come
+  with `<name>_provenance.yaml` (inside the folder for an image sequence), so a figure or movie can be traced back to
+  its data and settings. Turn it off with `--no-provenance` (`playnano process`) or `write_provenance=False` (the
+  `export_*` functions). It is written to be read from the top: comments saying what it is and the command to re-make
+  the files, then the input file's path, size and SHA-256 hash (each frame file's, for a folder), the channel, the
+  processing steps and their parameters (`filters`), the analysis steps (`analysis`), each exported file with its
+  SHA-256 hash, export settings (colour map, z-range, frame rate, scale bar, timestamps, raw or processed) and the
+  frames exported, and the software versions. The full record (every step's version and source, acquisition details,
+  environment) follows under `details`. Exports with the same name share one file, also across runs; a later export of
+  another input, channel, frames, processing, analysis or Python or package versions replaces it, with a warning (the
+  operating system is recorded but not compared). An image sequence lists only the images it wrote. A failure writing
+  it is logged as a warning and does not stop the export, and the input file is hashed once per run. Written from the
+  CLI, the wizard, the GUI and the `export_*` functions; `playnano.io.provenance` has the functions. See "Provenance
+  file" in the exporting docs (#162).
+- **Re-run a workflow from its provenance file.** A provenance file's `filters` and `analysis` lists have the layout of
+  a processing file and an analysis file, so it can be given straight to `--processing-file` and `--analysis-file`.
+  Custom steps (added with `fn=`) cannot be re-run and are listed separately. `playnano reproduce <file>` checks a
+  provenance file (or a processing log from `export_processing_log`) and prints the `playnano process` (and `playnano
+  analyze`) commands that re-make its processed exports, in a folder `reproduced` so the originals are not written over.
+  It stops if custom steps were used, warns about packages that are missing or at another version and about what the
+  commands cannot re-make exactly (raw exports, an input file that already holds processed data, settings the CLI has no
+  option for), and with `--workflow-file` also writes the steps to a file of their own. In Python:
+  `playnano.io.provenance.workflow_from_provenance`, `write_workflow_file`, `rerun_commands` and `rerun_notes`. See
+  "Re-running a workflow" in the exporting docs (#162).
+- **Slicing a stack keeps its provenance.** `stack[a:b]` gives a stack with the acquisition details, processing steps
+  and environment of the stack it came from (it used to have none), with the slice added as a `select_frame_range` step
+  (a custom step `frame_slice` for a slice with a step other than 1, or an empty one). Processing the slice keeps these
+  steps in `earlier_steps`. So a provenance file of a slice re-runs to the same frames (#162).
+- **Loaded OME-TIFF, NPZ and HDF5 files keep apart the steps already in their data.** When a file holds processed
+  data without its raw layer (OME-TIFF, or a slice saved as NPZ or HDF5), its steps are put in
+  `provenance["processing"]["steps_in_input_file"]`; when it holds raw data saved from a processed stack, in
+  `steps_not_applied`. NPZ and HDF5 files of processed data keep their raw layer, and their steps stay in `steps`, so
+  running them again starts from the raw data; their `earlier_steps` are in the raw layer too, so they go to
+  `steps_in_input_file`. Files now record which they hold (`saved_data`). A provenance file
+  lists the steps in the input under `already_applied`, and does not run them again (#162).
 - **One registry of processing steps, `playnano.processing.registry`.** The pipeline, the CLI, the wizard and
   `feature_detection` now look steps up in one place instead of three. `resolve_step(name)` returns the step's kind,
   its function and where it came from; `step_names()` lists every step. The tables of built-in steps moved there;
@@ -90,6 +125,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`environment["playnano_version"]` in provenance is now `playnano.__version__`,** the version every step record
+  uses. It was read from the installed package's metadata, which a development install does not update, so one
+  record could give two playNano versions (#162).
+- **Processing files (`--processing-file`) are read as UTF-8,** as analysis files already were, so non-ASCII text
+  reads the same on Windows (#162).
 - **JPK pixels without data are reported, and a new `no_data_to_nan` filter sets them to NaN.** JPK marks lines
   not scanned (when a recording is stopped partway through a frame) and other pixels without valid data with a "no
   data" value (2³¹ − 1), which loads as a height that was never measured (in one example −436 nm on a surface at
@@ -149,6 +189,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`AFMImageStack.export_processing_log` writes the same record as the export provenance file**, without the list
+  of outputs: it adds `schema_version`, `input` (path and SHA-256 hash), `data`, `acquisition`, `analysis` and
+  `export_environment`. `environment` and `processing` stay at the top level, so code reading them still works. The
+  path can be a `pathlib.Path` (#162).
 - **`step_type` in step records now says what a step does, not where it came from.** It is one of `"mask"`,
   `"filter"`, `"video_processing"`, `"stack_edit"` and `"clear"`. Plugins and custom steps have the kind of step they
   are: `"plugin"` and `"custom"` are now `"filter"`, and `"video_filter"`, `"video_plugin"` and `"custom_video"` are

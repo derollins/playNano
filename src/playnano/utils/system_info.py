@@ -27,8 +27,8 @@ def gather_environment_info() -> dict:
     -------
     dict
         ``"timestamp"`` (UTC, ISO 8601), ``"python_version"``, ``"platform"``
-        (system, release and machine), ``"playnano_version"`` (None if playNano
-        is not installed) and ``"<package>_version"`` for each package in
+        (system, release and machine), ``"playnano_version"``
+        (``playnano.__version__``) and ``"<package>_version"`` for each package in
         ``KEY_DEPENDENCIES`` that is installed.
     """
     info = {
@@ -36,10 +36,11 @@ def gather_environment_info() -> dict:
         "python_version": sys.version.replace("\n", " "),
         "platform": f"{platform.system()}-{platform.release()}-{platform.machine()}",
     }
-    try:
-        info["playnano_version"] = importlib.metadata.version("playnano")
-    except importlib.metadata.PackageNotFoundError:
-        info["playnano_version"] = None
+    # The same version the step records use (``playnano.__version__``): the
+    # installed metadata can be out of date in a development install.
+    from playnano import __version__ as playnano_version
+
+    info["playnano_version"] = playnano_version
 
     for pkg in KEY_DEPENDENCIES:
         try:

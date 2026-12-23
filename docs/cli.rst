@@ -113,7 +113,8 @@ Apply filters and export without user interaction.
      [--zmax MAXIMUM] \
      [--draw-ts] \
      [--cmap COLORMAP_NAME] \
-     [--fps FRAMES_PER_SECOND]
+     [--fps FRAMES_PER_SECOND] \
+     [--no-provenance]
 
 Primary options
 ~~~~~~~~~~~~~~~
@@ -133,6 +134,8 @@ Primary options
 - ``--cmap`` - name of colormap to use for animated visualisation export (default=afm_brown).
 - ``--fps`` - frame rate, in frames per second, for GIF and video exports (default 5).
 - ``--draw-ts`` - draw each frame's timestamp on the GIF, video or image sequence (off by default).
+- ``--no-provenance`` - do not write ``<name>_provenance.yaml`` beside the exported
+  files (see :ref:`export-provenance-file`).
 
 .. note::
 
@@ -222,6 +225,10 @@ configurations.
 ``--square-pixels`` resamples non-square pixels to square pixels when the file is
 loaded, as for ``process`` (see :ref:`pixel-sizes`).
 
+Exports from the wizard write a provenance file beside each export, as ``process``
+does (see :ref:`export-provenance-file`). The wizard has no ``--no-provenance``
+option: it always writes the file.
+
 Common REPL commands
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -297,6 +304,24 @@ Notes about z-range
 
 
 Find out more on the GUI docs page: :doc:`gui`
+
+reproduce
+---------
+
+Prints the commands that re-make the processed exports listed in a provenance file,
+in a folder ``reproduced``, after checking it: it stops if the processing used
+custom steps, and warns about packages that are missing or at another version and
+about anything the commands cannot re-make exactly.
+
+.. code-block:: bash
+
+   playnano reproduce output/run_filtered_provenance.yaml [--workflow-file steps.yaml]
+
+- ``provenance_file`` - a ``<name>_provenance.yaml`` file written beside an export, or a
+  processing log written by ``export_processing_log``.
+- ``--workflow-file`` - also write the processing and analysis steps to this YAML file.
+
+See :ref:`rerun-workflow`.
 
 env-info
 --------

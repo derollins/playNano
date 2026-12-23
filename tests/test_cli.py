@@ -138,6 +138,7 @@ def test_process_pipeline_mode_flow(
         draw_ts=True,
         cmap_name="classic_afm",
         fps=3.0,
+        write_provenance=True,
     )
     mock_gif.assert_called_once_with(
         afm_stack=pipe,
@@ -151,6 +152,7 @@ def test_process_pipeline_mode_flow(
         draw_ts=True,
         cmap_name="classic_afm",
         fps=3.0,
+        write_provenance=True,
     )
     mock_image_sequence.assert_called_once_with(
         afm_stack=pipe,
@@ -163,8 +165,15 @@ def test_process_pipeline_mode_flow(
         zmax=True,
         draw_ts=True,
         cmap_name="classic_afm",
+        write_provenance=True,
     )
-    mock_bundles.assert_called_once_with(pipe, "od", "nm", ["npz", "h5"])
+    mock_bundles.assert_called_once_with(
+        pipe,
+        "od",
+        "nm",
+        ["npz", "h5"],
+        write_provenance=True,
+    )
 
 
 @pytest.fixture

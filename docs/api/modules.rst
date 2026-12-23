@@ -19,6 +19,7 @@ API Reference
    playnano.io.loader
    playnano.io.data_loaders
    playnano.io.export_data
+   playnano.io.provenance
    playnano.io.gif_export
    playnano.io.render_utils
    playnano.io.formats
