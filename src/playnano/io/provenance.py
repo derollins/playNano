@@ -318,7 +318,11 @@ def _json_round_trip(value: Any) -> Any:
     return json.loads(json.dumps(make_json_safe(value), default=str))
 
 
-def _describe_output(output_path: Path, export_settings: dict[str, Any]) -> dict:
+def _describe_output(
+    output_path: Path,
+    export_settings: dict[str, Any],
+    output_files: list[str] | None = None,
+) -> dict:
     """
     Describe one exported file or image folder, with its hash.
 
@@ -328,6 +332,10 @@ def _describe_output(output_path: Path, export_settings: dict[str, Any]) -> dict
         The exported file, or the folder of an image sequence.
     export_settings : dict
         The settings it was exported with; ``"format"`` is recorded on its own.
+    output_files : list of str, optional
+        For a folder, the names of the files this export wrote. Other files
+        in the folder, such as images left from an earlier export, are not
+        listed. If None, every file in the folder is listed.
 
     Returns
     -------
@@ -341,10 +349,16 @@ def _describe_output(output_path: Path, export_settings: dict[str, Any]) -> dict
         "format": export_settings.get("format"),
     }
     if output_path.is_dir():
+        if output_files is None:
+            images = sorted(
+                image
+                for image in output_path.iterdir()
+                if image.is_file() and not image.name.endswith(SIDECAR_SUFFIX)
+            )
+        else:
+            images = [output_path / name for name in output_files]
         entry["files"] = [
-            {"file": image.name, "sha256": file_sha256(image)}
-            for image in sorted(output_path.iterdir(), key=lambda item: item.name)
-            if image.is_file() and not image.name.endswith(SIDECAR_SUFFIX)
+            {"file": image.name, "sha256": file_sha256(image)} for image in images
         ]
     else:
         entry["sha256"] = file_sha256(output_path)
@@ -731,8 +745,14 @@ def rerun_commands(contents: dict[str, Any], workflow_path: str | Path) -> list[
     settings = _rendered_settings(contents)
     if settings:
         for setting, option in _SETTING_OPTIONS:
-            if settings.get(setting) is not None:
-                command += [option, str(settings[setting])]
+            value = settings.get(setting)
+            if value is None:
+                continue
+            if str(value).startswith("-"):
+                # "--zmin -1e-05" reads -1e-05 as an option: join with "=".
+                command.append(f"{option}={value}")
+            else:
+                command += [option, str(value)]
         # None means the scale bar was turned off; 0 hides it. The option
         # takes whole numbers (see rerun_notes).
         scale_bar_nm = settings.get("scale_bar_nm") or 0
@@ -937,9 +957,12 @@ def _same_record_key(
     -------
     str
         The schema version, input, data exported (channel, pixel sizes, frames;
-        not whether it was raw), acquisition, and the processing and analysis
-        steps without the time each ran, as JSON text, so that NaN values
-        compare equal.
+        not whether it was raw), acquisition, the processing and analysis
+        steps without the time each ran, and the software that processed and
+        exported the data (``environment`` and ``export_environment``, without
+        their times), as JSON text, so that NaN values compare equal. The
+        file has one ``details`` record, so exports made with other versions
+        cannot share it.
     """
 
     def steps_without_timestamps(section: dict[str, Any] | None) -> dict[str, Any]:
@@ -965,6 +988,11 @@ def _same_record_key(
         "acquisition": details.get("acquisition"),
         "processing": steps_without_timestamps(details.get("processing")),
         "analysis": steps_without_timestamps(details.get("analysis")),
+        "environment": _without_timestamp(details.get("environment")),
+        # Left out of the file when it is the same as the environment.
+        "export_environment": _without_timestamp(
+            details.get("export_environment") or details.get("environment")
+        ),
     }
     return json.dumps(key, sort_keys=True, default=str)
 
@@ -1116,6 +1144,7 @@ def write_provenance_sidecar(
     output_path: str | Path,
     stack,
     export_settings: dict[str, Any],
+    output_files: list[str] | None = None,
 ) -> Path:
     """
     Write or update the provenance file for an exported file.
@@ -1130,6 +1159,10 @@ def write_provenance_sidecar(
     export_settings : dict
         How it was exported: ``format``, and as they apply ``cmap``, ``zmin``,
         ``zmax``, ``fps``, ``scale_bar_nm``, ``draw_timestamp`` and ``raw``.
+    output_files : list of str, optional
+        For an image sequence, the names of the images this export wrote, so
+        that images left in the folder from an earlier export are not listed.
+        If None, every file in the folder is listed.
 
     Returns
     -------
@@ -1143,12 +1176,15 @@ def write_provenance_sidecar(
     ``outputs`` and ``software``, and the full record under ``details``. If it
     exists and describes the same input, processing and analysis, this export
     is added to its ``outputs`` (replacing an entry for the same file name).
-    Otherwise the file is replaced, with a warning.
+    Otherwise, also when other software versions processed or exported the
+    data, the file is replaced, with a warning.
     """
     output_path = Path(output_path)
     path = sidecar_path(output_path)
     record = build_export_provenance(stack, export_settings)
-    output_entry = _describe_output(output_path, record["export_settings"] or {})
+    output_entry = _describe_output(
+        output_path, record["export_settings"] or {}, output_files
+    )
     # What was exported (raw or processed frames) can differ between outputs.
     output_entry["data"] = record.pop("data")
     output_entry["written_at"] = record["written_at"]
@@ -1171,7 +1207,8 @@ def write_provenance_sidecar(
         else:
             logger.warning(
                 "Replacing the provenance file %s: it described another input, "
-                "channel, frames, processing or analysis than %s.",
+                "channel, frames, processing, analysis or software versions "
+                "than %s.",
                 path,
                 output_path.name,
             )
@@ -1197,6 +1234,7 @@ def write_provenance_sidecar_safely(
     output_path: str | Path,
     stack,
     export_settings: dict[str, Any],
+    output_files: list[str] | None = None,
 ) -> Path | None:
     """
     Write the provenance file for an export, logging a warning if that fails.
@@ -1213,6 +1251,8 @@ def write_provenance_sidecar_safely(
         The exported stack.
     export_settings : dict
         How it was exported.
+    output_files : list of str, optional
+        For an image sequence, the names of the images this export wrote.
 
     Returns
     -------
@@ -1220,7 +1260,9 @@ def write_provenance_sidecar_safely(
         The provenance file, or None if it could not be written.
     """
     try:
-        return write_provenance_sidecar(output_path, stack, export_settings)
+        return write_provenance_sidecar(
+            output_path, stack, export_settings, output_files
+        )
     except Exception as error:  # noqa: BLE001 - the export itself succeeded
         logger.warning(
             "Could not write the provenance file for %s: %s", output_path, error

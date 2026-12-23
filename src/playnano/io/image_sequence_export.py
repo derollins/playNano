@@ -33,6 +33,31 @@ _VALID_IMAGE_FORMATS = {"png", "jpg", "jpeg"}
 _JPEG_QUALITY = 90
 
 
+def image_file_names(base_name: str, n_frames: int, fmt: str = "png") -> list[str]:
+    """
+    Return the names :func:`create_image_sequence` gives the images of a stack.
+
+    Parameters
+    ----------
+    base_name : str
+        Start of each file name.
+    n_frames : int
+        Number of frames.
+    fmt : {"png", "jpg", "jpeg"}, optional
+        Image format; JPEG files get the extension ``.jpg``. Default is
+        ``"png"``.
+
+    Returns
+    -------
+    list of str
+        ``<base_name>_<n>.<ext>`` for each frame, with ``n`` from 0, padded with
+        zeros to at least 4 digits so the names sort in order.
+    """
+    extension = "png" if fmt.lower().lstrip(".") == "png" else "jpg"
+    digits = max(4, len(str(n_frames)))
+    return [f"{base_name}_{str(i).zfill(digits)}.{extension}" for i in range(n_frames)]
+
+
 def create_image_sequence(
     image_stack: np.ndarray,
     pixel_sizes_nm: list,
@@ -107,14 +132,13 @@ def create_image_sequence(
             f"Unsupported image format '{fmt}'. Choose from {_VALID_IMAGE_FORMATS}."
         )
     save_fmt = "jpeg" if fmt in ("jpg", "jpeg") else "png"
-    ext = "jpg" if save_fmt == "jpeg" else "png"
 
     output_folder = Path(output_folder)
     output_folder.mkdir(parents=True, exist_ok=True)
 
     cmap = cm.get_cmap(cmap_name)
     n_frames = len(image_stack)
-    pad = max(4, len(str(n_frames)))
+    file_names = image_file_names(base_name, n_frames, fmt)
 
     # Validate timestamps
     if (
@@ -175,9 +199,8 @@ def create_image_sequence(
             zmax_val=zmax_val,
         )
 
-        file_name = f"{base_name}_{str(i).zfill(pad)}.{ext}"
         Image.fromarray(frame_annotated).save(
-            output_folder / file_name, format=save_fmt, **save_kwargs
+            output_folder / file_names[i], format=save_fmt, **save_kwargs
         )
 
     logger.info(f"{n_frames} frames written to {output_folder}")
@@ -301,6 +324,20 @@ def export_image_sequence(
     logger.debug(f"[export] Image sequence written to {frames_dir}")
     if not write_provenance:
         return
+    written = image_file_names(base, len(stack_data), fmt)
+    left_over = sorted(
+        path.name
+        for path in (frames_dir.iterdir() if frames_dir.is_dir() else [])
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg") and path.name not in written
+    )
+    if left_over:
+        logger.warning(
+            "%s also holds %d images that this export did not write (%s...): "
+            "they are not listed in its provenance file.",
+            frames_dir,
+            len(left_over),
+            left_over[0],
+        )
     write_provenance_sidecar_safely(
         frames_dir,
         afm_stack,
@@ -314,4 +351,5 @@ def export_image_sequence(
             "font_scale": font_scale,
             "raw": raw,
         },
+        output_files=written,
     )

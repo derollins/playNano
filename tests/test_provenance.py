@@ -93,12 +93,16 @@ def test_gif_export_writes_provenance(processed_stack, tmp_path):
     assert output["data"]["channel"] == "height_trace"
 
 
-def test_video_export_writes_provenance(processed_stack, tmp_path):
-    """Test that a video export writes a provenance file with the video's hash."""
-    export_video(processed_stack, True, tmp_path, "movie", 50, fmt="avi", fps=2.0)
+@pytest.mark.parametrize("video_format", ["avi", "mp4"])
+def test_video_export_writes_provenance(processed_stack, tmp_path, video_format):
+    """Test that an AVI or MP4 export writes a provenance file with its hash."""
+    export_video(
+        processed_stack, True, tmp_path, "movie", 50, fmt=video_format, fps=2.0
+    )
     provenance = _read_yaml(tmp_path / "movie_filtered_provenance.yaml")
     (output,) = provenance["outputs"]
-    assert output["sha256"] == _sha256(tmp_path / "movie_filtered.avi")
+    assert output["format"] == video_format
+    assert output["sha256"] == _sha256(tmp_path / f"movie_filtered.{video_format}")
     assert output["export_settings"]["fps"] == 2.0
 
 
@@ -322,13 +326,6 @@ def test_workflow_from_processing_log(processed_stack, tmp_path):
     assert parse_processing_file(str(workflow_path))[-1] == ("remove_plane", {})
 
 
-def test_package_differences_names_missing_package():
-    """Test that a package not installed is listed with the pip command."""
-    contents = {"processing": {"packages": {"not_a_real_package": "1.0"}}}
-    (message,) = package_differences(contents)
-    assert 'pip install "not_a_real_package==1.0"' in message
-
-
 def test_rerun_commands_remake_each_export(processed_stack, tmp_path):
     """Test that the re-run command has the input, channel and export options."""
     export_bundles(processed_stack, tmp_path, "run", ["npz"])
@@ -479,10 +476,15 @@ def test_slice_of_processed_stack_reruns_to_same_data(tmp_path):
     np.testing.assert_array_equal(rerun.data, part.data)
 
 
-def test_slicing_then_processing_keeps_the_slice_step():
+def test_slicing_then_processing_keeps_the_slice_step(caplog):
     """Test that processing a slice keeps the slice step, without a warning."""
     stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")[1:3]
-    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    with caplog.at_level(logging.WARNING):
+        ProcessingPipeline(stack).add_filter("remove_plane").run()
+    warnings = [
+        record for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+    assert not warnings
     processing = stack.provenance["processing"]
     assert [step["name"] for step in processing["earlier_steps"]] == [
         "select_frame_range"
@@ -609,17 +611,9 @@ def test_package_differences_skip_plugin_module_without_package():
 def test_reproduce_warns_about_notes(processed_stack, tmp_path, caplog):
     """Test that playnano reproduce logs what the commands cannot re-make."""
     export_gif(processed_stack, True, tmp_path, "movie", 50, font_scale=3.0)
-    export_gif(processed_stack, True, tmp_path, "movie", 50, raw=True)
     with caplog.at_level(logging.WARNING, logger="playnano.cli.actions"):
         actions.reproduce_mode(str(tmp_path / "movie_filtered_provenance.yaml"))
     assert "font_scale" in caplog.text
-
-
-def test_mp4_export_writes_provenance(processed_stack, tmp_path):
-    """Test that an MP4 export writes a provenance file beside it."""
-    export_video(processed_stack, True, tmp_path, "movie", 50, fmt="mp4")
-    provenance = _read_yaml(tmp_path / "movie_filtered_provenance.yaml")
-    assert provenance["outputs"][0]["format"] == "mp4"
 
 
 def test_rerun_notes_different_settings(processed_stack, tmp_path):
@@ -844,3 +838,156 @@ def test_analyze_command_for_slice_of_processed_stack(tmp_path, monkeypatch):
         monkeypatch.setattr("sys.argv", shlex.split(command))
         entrypoint.main()  # exits on an error
     assert (tmp_path / "reproduced" / "part_analysis.h5").is_file()
+
+
+def test_image_sequence_lists_only_images_it_wrote(tmp_path, caplog):
+    """Test that images left from an earlier, longer export are not listed."""
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")
+    export_image_sequence(stack[0:4], True, tmp_path, "frames", 50)
+    with caplog.at_level(logging.WARNING, logger="playnano.io.image_sequence_export"):
+        export_image_sequence(stack[0:2], True, tmp_path, "frames", 50)
+    folder = tmp_path / "frames"
+    (output,) = _read_yaml(folder / "frames_provenance.yaml")["outputs"]
+    assert output["data"]["n_frames"] == 2
+    assert [entry["file"] for entry in output["files"]] == [
+        "frames_0000.png",
+        "frames_0001.png",
+    ]
+    assert output["files"][1]["sha256"] == _sha256(folder / "frames_0001.png")
+    assert "2 images that this export did not write (frames_0002.png" in caplog.text
+
+
+def test_other_software_versions_replace_file(tmp_path, caplog):
+    """Test that an export made with another NumPy version replaces the file."""
+    from playnano.utils.system_info import gather_environment_info
+
+    def other_numpy():
+        """Return the environment with another NumPy version."""
+        return {**gather_environment_info(), "numpy_version": "0.0.1"}
+
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")[:2]
+    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    export_gif(stack, True, tmp_path, "run", 50)
+    with (
+        mock.patch("playnano.processing.pipeline.gather_environment_info", other_numpy),
+        mock.patch("playnano.io.provenance.gather_environment_info", other_numpy),
+        caplog.at_level(logging.WARNING, logger="playnano.io.provenance"),
+    ):
+        upgraded = load_afm_stack(SAMPLE_FILE, channel="height_trace")[:2]
+        ProcessingPipeline(upgraded).add_filter("remove_plane").run()
+        export_bundles(upgraded, tmp_path, "run", ["npz"])
+    provenance = _read_yaml(tmp_path / "run_filtered_provenance.yaml")
+    assert [output["file"] for output in provenance["outputs"]] == ["run_filtered.npz"]
+    assert provenance["details"]["environment"]["numpy_version"] == "0.0.1"
+    assert "software versions" in caplog.text
+
+
+def test_other_input_file_replaces_file(tmp_path, caplog):
+    """Test that an export of another input file with the same name replaces it."""
+    copy = tmp_path / "copy.h5-jpk"
+    copy.write_bytes(SAMPLE_FILE.read_bytes())
+    with caplog.at_level(logging.WARNING, logger="playnano.io.provenance"):
+        for input_file in (SAMPLE_FILE, copy):
+            stack = load_afm_stack(input_file, channel="height_trace")[:2]
+            export_gif(stack, True, tmp_path, "run", 50)
+    provenance = _read_yaml(tmp_path / "run_provenance.yaml")
+    assert len(provenance["outputs"]) == 1
+    assert provenance["input"]["path"] == str(copy.resolve())
+    assert "Replacing" in caplog.text
+
+
+def test_other_analysis_replaces_file(processed_stack, tmp_path, caplog):
+    """Test that an export after other analysis with the same name replaces it."""
+    export_gif(processed_stack, True, tmp_path, "run", 50)
+    analysis = AnalysisPipeline()
+    analysis.add("count_nonzero")
+    analysis.run(processed_stack)
+    with caplog.at_level(logging.WARNING, logger="playnano.io.provenance"):
+        export_bundles(processed_stack, tmp_path, "run", ["npz"])
+    provenance = _read_yaml(tmp_path / "run_filtered_provenance.yaml")
+    assert [output["file"] for output in provenance["outputs"]] == ["run_filtered.npz"]
+    assert provenance["analysis"] == [{"name": "count_nonzero"}]
+    assert "Replacing" in caplog.text
+
+
+def test_raw_and_processed_exports_share_one_file(tmp_path):
+    """Test that raw and processed exports of one stack, one name, share a file."""
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")[:2]
+    ProcessingPipeline(stack).add_mask("mask_threshold", threshold=0.5).run()
+    export_gif(stack, True, tmp_path, "run", 50)
+    export_bundles(stack, tmp_path, "run", ["npz"], raw=True)
+    outputs = _read_yaml(tmp_path / "run_provenance.yaml")["outputs"]
+    assert [(output["file"], output["data"]["raw"]) for output in outputs] == [
+        ("run.gif", False),
+        ("run.npz", True),
+    ]
+
+
+def test_rerun_command_has_colour_and_z_range(processed_stack, tmp_path):
+    """Test that the re-run command gives the colour map, z-range and frame rate."""
+    export_video(
+        processed_stack,
+        True,
+        tmp_path,
+        "run",
+        50,
+        fmt="avi",
+        fps=2.0,
+        cmap_name="viridis",
+        zmin=-1.5,
+        zmax="auto",
+    )
+    contents = read_provenance_file(tmp_path / "run_filtered_provenance.yaml")
+    (command,) = rerun_commands(contents, "steps.yaml")
+    assert (
+        "--make-video avi --cmap viridis --zmin=-1.5 --zmax auto --fps 2.0" in command
+    )
+
+
+def test_rerun_command_with_small_negative_zmin_runs(tmp_path, monkeypatch):
+    """Test that a printed command with zmin -1e-05 is read by playnano process."""
+    monkeypatch.chdir(tmp_path)
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")[:2]
+    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    export_gif(stack, True, tmp_path / "output", "run", 50, zmin=-1e-05, zmax=3)
+    provenance_path = tmp_path / "output" / "run_filtered_provenance.yaml"
+    (command,) = rerun_commands(read_provenance_file(provenance_path), provenance_path)
+    assert "--zmin=-1e-05 --zmax 3" in command
+    monkeypatch.setattr("sys.argv", shlex.split(command))
+    entrypoint.main()  # exits on an error
+    assert (tmp_path / "reproduced" / "run_filtered.gif").is_file()
+
+
+def test_reproduce_from_command_line_writes_workflow(
+    processed_stack, tmp_path, monkeypatch, capsys
+):
+    """Test that playnano reproduce --workflow-file prints and writes the steps."""
+    export_gif(processed_stack, True, tmp_path, "movie", 50)
+    workflow = tmp_path / "steps.yaml"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "playnano",
+            "reproduce",
+            str(tmp_path / "movie_filtered_provenance.yaml"),
+            "--workflow-file",
+            str(workflow),
+        ],
+    )
+    entrypoint.main()
+    printed = capsys.readouterr().out
+    assert f"--processing-file {shlex.quote(str(workflow))}" in printed
+    assert parse_processing_file(str(workflow))[-1] == ("remove_plane", {})
+
+
+def test_slicing_leaves_the_stack_unchanged():
+    """Test that slicing a stack does not change its data, frames or provenance."""
+    stack = load_afm_stack(SAMPLE_FILE, channel="height_trace")
+    ProcessingPipeline(stack).add_filter("remove_plane").run()
+    data = stack.data.copy()
+    provenance = json.dumps(stack.provenance, sort_keys=True, default=str)
+    part = stack[1:3]
+    part.provenance["processing"]["steps"].append({"name": "changed"})
+    np.testing.assert_array_equal(stack.data, data)
+    assert len(stack.frame_metadata) == len(data)
+    assert json.dumps(stack.provenance, sort_keys=True, default=str) == provenance

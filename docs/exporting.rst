@@ -560,9 +560,9 @@ Provenance is stored in ``provenance_json`` (NPZ/HDF5) or as JSON in TIFF tag 65
 Provenance file
 ---------------
 
-Every export, from the CLI, the GUI or the ``export_*`` functions in Python, also
-writes ``<name>_provenance.yaml`` next to the exported file (inside the folder for an
-image sequence). It says where the data came from, what was done to it and what was
+Every export, from the CLI, the wizard, the GUI or the ``export_*`` functions in
+Python, also writes ``<name>_provenance.yaml`` next to the exported file (inside the
+folder for an image sequence). It says where the data came from, what was done to it and what was
 exported, so a figure or movie can be traced back to its data and settings. It is
 written to be read from the top; the full record for software is at the end, under
 ``details``.
@@ -580,9 +580,13 @@ Exports with the same name share one provenance file: ``playnano process data.jp
 --export tif,npz --make-gif --output-name run`` writes ``run_filtered.ome.tif``,
 ``run_filtered.npz`` and ``run_filtered.gif``, and one ``run_filtered_provenance.yaml``
 listing all three. A later export with the same name, from the same run or a later
-one, adds itself to the file when the input file, channel, frames, processing and
-analysis are the same (the time each step ran is not compared); otherwise the file
-is replaced, with a warning.
+one, adds itself to the file when the input file, channel, frames, processing,
+analysis and software versions are the same (the time each step ran is not
+compared); otherwise the file is replaced, with a warning.
+
+An image sequence's entry lists the images that export wrote. Images left in the
+folder by an earlier export, for example of more frames, are not listed, and a
+warning names them.
 
 If the input is a folder, each frame file directly in it (``.jpk``, ``.spm``,
 ``.001`` ...) is hashed; other files, such as exports saved inside it, are left
