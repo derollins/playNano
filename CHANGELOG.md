@@ -189,6 +189,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The GUI's default processing now ends by clearing the mask and setting the median height to zero.** Before, it
+  set the mean of the unmasked pixels to zero while the mask (pixels more than 0.5 standard deviations above the
+  mean) was still on, so only the lower part of the noise was averaged and the background ended up to half a noise
+  standard deviation above zero on frames with few features (0.03–0.07 nm on the example file). With many features
+  the median sits a little low (0.1–0.2 noise standard deviations at 15% coverage in synthetic tests). This changes
+  what F gives in the GUI when no processing steps are given; processing files are not affected. The docs list the
+  default steps.
 - **`AFMImageStack.export_processing_log` writes the same record as the export provenance file**, without the list
   of outputs: it adds `schema_version`, `input` (path and SHA-256 hash), `data`, `acquisition`, `analysis` and
   `export_environment`. `environment` and `processing` stay at the top level, so code reading them still works. The

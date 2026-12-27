@@ -70,8 +70,12 @@ Arguments & common options
 
   With either option, the steps are not run when the window opens: they run when you
   click the **Apply Filters (F)** button or press the **F** key. Without either option,
-  the button and key run a built-in default pipeline. Each press starts from the raw
-  data, so pressing F again gives the same result.
+  the button and key run a built-in default pipeline: plane removal and quadratic
+  flattening; a mask of pixels more than 0.5 standard deviations above the mean; row
+  median alignment and quadratic flattening, both fitted to the unmasked pixels; then
+  the mask is cleared and the median height set to zero
+  (``playnano.utils.constants.default_steps_with_kwargs``). Each press starts from the
+  raw data, so pressing F again gives the same result.
 
 - **--output-folder** (*str*) / **--output-name** (*str*)
   Base folder/name for exports created from the GUI.
