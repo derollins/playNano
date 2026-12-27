@@ -11,6 +11,7 @@ from playnano.afm_stack import AFMImageStack
 from playnano.errors import ProcessingError
 from playnano.processing import registry
 from playnano.processing.pipeline import ProcessingPipeline
+from playnano.utils.constants import default_steps_with_kwargs
 
 # The source recorded for steps found by ``fake_resolve_step``.
 FAKE_SOURCE = registry.StepSource("playnano", "0.0.test")
@@ -1746,3 +1747,22 @@ def test_custom_video_step_that_crops_clears_the_mask(caplog):
     (warning_message,) = _mask_warnings(caplog)
     assert "'crop' changed the frame size from 64 x 64 to 60 x 60" in warning_message
     assert stack.provenance["processing"]["steps"][2]["masked"] is False
+
+
+@pytest.mark.parametrize("feature_size", [0, 8])
+def test_default_steps_put_the_background_at_zero(feature_size):
+    """Test that the GUI's default steps leave a tilted, noisy background at zero."""
+    generator = np.random.default_rng(0)
+    rows, columns = np.mgrid[0:128, 0:128]
+    features = np.zeros((2, 128, 128))
+    for row in range(12, 128, 32):
+        for column in range(12, 128, 32):
+            features[:, row : row + feature_size, column : column + feature_size] = 8.0
+    tilt = 0.05 * rows + 0.03 * columns + 2e-4 * (rows - 64) ** 2
+    frames = features + tilt + generator.normal(0.0, 1.0, features.shape)
+    stack = AFMImageStack(frames, 1.0, "Height", "synthetic", [{}, {}])
+    pipeline = ProcessingPipeline(stack)
+    for name, params in default_steps_with_kwargs:
+        pipeline.add_filter(name, **params)
+    result = np.asarray(pipeline.run())
+    assert abs(result[features == 0].mean()) < 0.1
